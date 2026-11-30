@@ -7,6 +7,23 @@ import { Layout, type AppPage } from './components/Layout';
 import { MusicView, type MusicSubTab } from './components/music/MusicView';
 import { PublicSharePage } from './components/music/PublicSharePage';
 
+function sanitizeSavedPage(raw?: string | null): AppPage {
+  if (
+    raw === 'dashboard' ||
+    raw === 'library' ||
+    raw === 'projects' ||
+    raw === 'lyrics' ||
+    raw === 'profile'
+  ) {
+    return raw;
+  }
+  return 'dashboard';
+}
+
+function isOverlayPage(page: AppPage): boolean {
+  return page === 'profile' || page === 'settings' || page === 'docs';
+}
+
 function KoraMusicApp() {
   const {
     state,
@@ -18,30 +35,59 @@ function KoraMusicApp() {
   } = useApp();
   const player = useAudioPlayer();
 
-  const [activePage, setActivePageState] = useState<AppPage>(
-    () => state.preferences.lastSession?.musicSubTab || 'dashboard'
+  const [activePage, setActivePageState] = useState<AppPage>(() =>
+    sanitizeSavedPage(state.preferences.lastSession?.musicSubTab)
   );
-  const [navResetNonce, setNavResetNonce] = useState(0);
+  const [tabResetRequest, setTabResetRequest] = useState<{
+    page: AppPage;
+    nonce: number;
+  } | null>(null);
 
   const localRestoredRef = useRef(false);
+  const prevMainPageRef = useRef<AppPage>(
+    isOverlayPage(sanitizeSavedPage(state.preferences.lastSession?.musicSubTab))
+      ? 'dashboard'
+      : sanitizeSavedPage(state.preferences.lastSession?.musicSubTab)
+  );
 
   const setActivePage = useCallback(
     (next: AppPage) => {
-      setActivePageState(next);
-      setNavResetNonce((n) => n + 1);
-      if (next !== 'settings' && next !== 'docs') {
-        updateLastSession({ activeTab: 'music', musicSubTab: next, scrollY: 0 });
-      }
-      window.scrollTo({ top: 0, behavior: 'auto' });
+      setActivePageState((current) => {
+        if (next === current) {
+          if (isOverlayPage(current)) {
+            const backPage = prevMainPageRef.current || 'dashboard';
+            if (backPage !== 'settings' && backPage !== 'docs') {
+              updateLastSession({ activeTab: 'music', musicSubTab: backPage });
+            }
+            return backPage;
+          }
+          setTabResetRequest({ page: next, nonce: Date.now() });
+          return current;
+        }
+        if (!isOverlayPage(current)) {
+          prevMainPageRef.current = current;
+        }
+        if (next !== 'settings' && next !== 'docs') {
+          updateLastSession({ activeTab: 'music', musicSubTab: next });
+        }
+        return next;
+      });
     },
     [updateLastSession]
   );
 
   const handleMusicSubTabChange = useCallback(
     (next: MusicSubTab) => {
-      setActivePage(next);
+      setActivePageState((current) => {
+        if (next === current) return current;
+        if (!isOverlayPage(current)) {
+          prevMainPageRef.current = current;
+        }
+        updateLastSession({ activeTab: 'music', musicSubTab: next });
+        return next;
+      });
     },
-    [setActivePage]
+    [updateLastSession]
   );
 
   // Restore THIS device's own local last session (tab, scroll, paused track) ONCE on launch — never jump to another device's screen!
@@ -52,7 +98,9 @@ function KoraMusicApp() {
     localRestoredRef.current = true;
 
     if (ls.musicSubTab) {
-      setActivePageState(ls.musicSubTab);
+      const safePage = sanitizeSavedPage(ls.musicSubTab);
+      setActivePageState(safePage);
+      if (!isOverlayPage(safePage)) prevMainPageRef.current = safePage;
     }
 
     if (ls.audioTrackId && !player.isPlaying && !player.isRemotePlayback) {
@@ -82,7 +130,7 @@ function KoraMusicApp() {
       if (player.pendingOpenLyricsDocId) setActivePageState('lyrics');
       else if (player.pendingOpenProjectId) setActivePageState('projects');
       else if (player.pendingOpenProfileUid) setActivePageState('profile');
-      else setActivePageState('dashboard');
+      else setActivePageState('library');
     }
   }, [
     player.pendingOpenTrackId,
@@ -127,7 +175,6 @@ function KoraMusicApp() {
       else if (e.key === '2') setActivePage('library');
       else if (e.key === '3') setActivePage('projects');
       else if (e.key === '4') setActivePage('lyrics');
-      else if (e.key === '5') setActivePage('social');
     };
 
     window.addEventListener('keydown', onKeyDown);
@@ -151,7 +198,7 @@ function KoraMusicApp() {
         isDocsOpen={activePage === 'docs'}
         onOpenDocs={() => setActivePage('docs')}
         onSubTabChange={handleMusicSubTabChange}
-        navResetNonce={navResetNonce}
+        tabResetRequest={tabResetRequest}
       />
     </Layout>
   );

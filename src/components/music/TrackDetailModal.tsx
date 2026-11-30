@@ -69,6 +69,7 @@ interface TrackDetailModalProps {
   group: TrackGroup | null;
   selectedTrackId: string | null;
   activeProjectId?: string | null;
+  skipAutoScrollTop?: boolean;
   onSelectVersion: (trackId: string) => void;
   onOpenLyrics: (track: MusicTrack) => void;
   onRequestPullVersion: (group: TrackGroup, trackId: string, variantLabel?: string) => void;
@@ -102,6 +103,7 @@ function fmtDate(iso?: string): string {
 export function TrackDetailModal({
   group,
   selectedTrackId,
+  skipAutoScrollTop = false,
   onSelectVersion,
   onOpenLyrics,
   onRequestPullVersion,
@@ -289,7 +291,7 @@ export function TrackDetailModal({
 
   const isDetailOpen = Boolean(group && activeEntry && track);
   useEffect(() => {
-    if (!isDetailOpen) return;
+    if (!isDetailOpen || skipAutoScrollTop) return;
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   }, [isDetailOpen, track?.id]);
 
@@ -497,10 +499,11 @@ export function TrackDetailModal({
               <button
                 type="button"
                 onClick={onClose}
+                title="Retour"
                 aria-label="Retour"
-                className="h-9 px-3 rounded-full bg-slate-100 dark:bg-zinc-900 text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1 text-xs font-semibold hover:bg-slate-200/80 dark:hover:bg-zinc-800 transition cursor-pointer shrink-0"
+                className="h-9 w-9 rounded-full bg-slate-100 dark:bg-zinc-900 text-slate-800 dark:text-zinc-100 inline-flex items-center justify-center hover:bg-slate-200/80 dark:hover:bg-zinc-800 transition cursor-pointer shrink-0"
               >
-                <ChevronLeft size={16} /> Retour
+                <ChevronLeft size={17} />
               </button>
               <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 dark:bg-zinc-900 px-2.5 py-1 font-mono text-[11px] font-semibold text-slate-700 dark:text-zinc-200 truncate">
                 <GitBranch size={11} className="text-[#8C271E] shrink-0" />
@@ -663,7 +666,7 @@ export function TrackDetailModal({
                   )}
                 </div>
 
-                {/* Action Pills */}
+                {/* Action Icons (clean icon-only pills with tooltips) */}
                 <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-1">
                   <button
                     type="button"
@@ -672,16 +675,14 @@ export function TrackDetailModal({
                         ? player.togglePlay()
                         : void player.playTrack(track, 0)
                     }
-                    className="inline-flex items-center gap-1.5 rounded-full bg-[#8C271E] hover:bg-[#A32E24] text-white px-4 py-2 text-xs font-semibold shadow-xs shadow-[#8C271E]/25 active:scale-95 transition cursor-pointer"
+                    title={isPlaying ? 'Mettre en pause' : 'Écouter ce son'}
+                    aria-label={isPlaying ? 'Mettre en pause' : 'Écouter ce son'}
+                    className="h-10 w-10 rounded-full bg-[#8C271E] hover:bg-[#A32E24] text-white inline-flex items-center justify-center shadow-xs shadow-[#8C271E]/25 active:scale-95 transition cursor-pointer"
                   >
                     {isPlaying ? (
-                      <>
-                        <Pause size={13} fill="currentColor" /> Pause
-                      </>
+                      <Pause size={16} fill="currentColor" />
                     ) : (
-                      <>
-                        <Play size={13} fill="currentColor" className="ml-0.5" /> Écouter
-                      </>
+                      <Play size={16} fill="currentColor" className="ml-0.5" />
                     )}
                   </button>
 
@@ -697,26 +698,24 @@ export function TrackDetailModal({
                               [activeProdTrack]
                             )
                       }
-                      className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold transition cursor-pointer ${
+                      title={
+                        isPlayingProd
+                          ? 'Mettre la prod en pause'
+                          : activeProdEntry && group.prodTracks.length > 1
+                          ? `Lancer la prod (${activeProdEntry.versionLabel})`
+                          : 'Lancer la prod'
+                      }
+                      aria-label={isPlayingProd ? 'Mettre la prod en pause' : 'Lancer la prod'}
+                      className={`h-10 w-10 rounded-full inline-flex items-center justify-center transition cursor-pointer ${
                         isPlayingProd
                           ? 'bg-emerald-600 text-white shadow-xs'
                           : 'bg-emerald-500/14 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/24'
                       }`}
                     >
                       {isPlayingProd ? (
-                        <>
-                          <Pause size={13} fill="currentColor" />
-                          <span>Pause Prod</span>
-                        </>
+                        <Pause size={15} fill="currentColor" />
                       ) : (
-                        <>
-                          <Music2 size={13} />
-                          <span>
-                            {activeProdEntry && group.prodTracks.length > 1
-                              ? `Prod (${activeProdEntry.versionLabel})`
-                              : 'Lancer la prod'}
-                          </span>
-                        </>
+                        <Music2 size={15} />
                       )}
                     </button>
                   )}
@@ -733,30 +732,26 @@ export function TrackDetailModal({
                         }
                       }}
                       title={
-                        isTrackOffline
-                          ? 'Stocké hors-ligne — cliquer pour libérer le cache'
+                        isDownloadingOffline
+                          ? 'Téléchargement hors-ligne en cours…'
+                          : isTrackOffline
+                          ? `Stocké hors-ligne${offlineBytes > 0 ? ` (${formatBytes(offlineBytes)})` : ''} — cliquer pour libérer le cache`
                           : 'Télécharger ce son pour l’écouter sans connexion'
                       }
-                      className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium transition cursor-pointer disabled:opacity-60 ${
+                      aria-label={isTrackOffline ? 'Supprimer du cache hors-ligne' : 'Télécharger hors-ligne'}
+                      className={`h-10 w-10 rounded-full inline-flex items-center justify-center transition cursor-pointer disabled:opacity-60 ${
                         isTrackOffline
                           ? 'bg-emerald-500/14 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 hover:bg-emerald-500/22'
                           : 'border border-slate-200 dark:border-zinc-800 text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-900'
                       }`}
                     >
                       {isDownloadingOffline ? (
-                        <Loader2 size={13} className="animate-spin" />
+                        <Loader2 size={15} className="animate-spin" />
                       ) : isTrackOffline ? (
-                        <Check size={13} />
+                        <Check size={15} />
                       ) : (
-                        <Download size={13} className="text-slate-500 dark:text-zinc-400" />
+                        <Download size={15} className="text-slate-500 dark:text-zinc-400" />
                       )}
-                      <span>
-                        {isDownloadingOffline
-                          ? 'Téléch…'
-                          : isTrackOffline
-                          ? `Hors-ligne${offlineBytes > 0 ? ` · ${formatBytes(offlineBytes)}` : ''}`
-                          : 'Hors-ligne'}
-                      </span>
                     </button>
                   )}
 
@@ -764,35 +759,27 @@ export function TrackDetailModal({
                     type="button"
                     onClick={() => player.addToQueue(track, 'end')}
                     title="Ajouter ce morceau à la file d’attente"
-                    className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 dark:border-zinc-800 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-900 transition cursor-pointer"
+                    aria-label="Ajouter à la file d’attente"
+                    className="h-10 w-10 rounded-full border border-slate-200 dark:border-zinc-800 inline-flex items-center justify-center text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-900 transition cursor-pointer"
                   >
-                    <ListPlus size={13} className="text-slate-500 dark:text-zinc-400" />
-                    <span>+ File</span>
+                    <ListPlus size={15} className="text-slate-500 dark:text-zinc-400" />
                   </button>
 
                   {linkedLyrics ? (
-                    <div className="inline-flex items-center rounded-full border border-slate-200 dark:border-zinc-800 overflow-hidden">
+                    <div className="inline-flex items-center rounded-full border border-slate-200 dark:border-zinc-800 overflow-hidden h-10">
                       <button
                         type="button"
-                        onClick={() => {
-                          onOpenLyrics(track);
-                          onClose();
-                        }}
-                        className="inline-flex items-center gap-1.5 pl-3.5 pr-2.5 py-2 text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-900 transition cursor-pointer"
+                        onClick={() => onOpenLyrics(track)}
+                        title={`Ouvrir le texte lié${linkedLyricsMeta ? ` (${linkedLyricsMeta.label})` : ''}${fixTagCount > 0 ? ` · ${fixTagCount} [FIX]` : ''}`}
+                        aria-label="Ouvrir le texte lié"
+                        className="relative h-full w-10 inline-flex items-center justify-center text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-900 transition cursor-pointer"
                       >
-                        <FileText size={13} className="text-slate-500 dark:text-zinc-400" />
-                        <span>Texte</span>
-                        {linkedLyricsMeta && (
-                          <>
-                            <span className={`h-1.5 w-1.5 rounded-full ${linkedLyricsMeta.dot}`} />
-                            <span className="opacity-75">{linkedLyricsMeta.label}</span>
-                          </>
-                        )}
-                        {fixTagCount > 0 && (
-                          <span className="rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 px-1.5 py-0.5 font-mono text-[9px] font-bold">
-                            [FIX] ×{fixTagCount}
-                          </span>
-                        )}
+                        <FileText size={15} className="text-slate-600 dark:text-zinc-300" />
+                        {fixTagCount > 0 ? (
+                          <span className="absolute top-2 right-2 h-2 w-2 rounded-full bg-rose-500 ring-2 ring-white dark:ring-zinc-950" />
+                        ) : linkedLyricsMeta ? (
+                          <span className={`absolute top-2 right-2 h-1.5 w-1.5 rounded-full ${linkedLyricsMeta.dot}`} />
+                        ) : null}
                       </button>
                       <button
                         type="button"
@@ -802,9 +789,9 @@ export function TrackDetailModal({
                         }}
                         title="Changer ou dissocier le texte lié"
                         aria-label="Changer le texte lié"
-                        className="px-2.5 py-2 border-l border-slate-200 dark:border-zinc-800 text-slate-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-50 dark:hover:bg-zinc-900 transition cursor-pointer"
+                        className="h-full px-2.5 border-l border-slate-200 dark:border-zinc-800 text-slate-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-50 dark:hover:bg-zinc-900 inline-flex items-center justify-center transition cursor-pointer"
                       >
-                        <Link2 size={12} />
+                        <Link2 size={13} />
                       </button>
                     </div>
                   ) : (
@@ -814,10 +801,11 @@ export function TrackDetailModal({
                         setLyricsSearch('');
                         setLyricsPickerOpen(true);
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 dark:border-zinc-800 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-900 transition cursor-pointer"
+                      title="Lier ou créer un texte"
+                      aria-label="Lier ou créer un texte"
+                      className="h-10 w-10 rounded-full border border-slate-200 dark:border-zinc-800 inline-flex items-center justify-center text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-900 transition cursor-pointer"
                     >
-                      <FileText size={13} className="text-slate-500 dark:text-zinc-400" />
-                      <span>+ Lier / Créer texte</span>
+                      <FileText size={15} className="text-slate-500 dark:text-zinc-400" />
                     </button>
                   )}
 
@@ -830,10 +818,11 @@ export function TrackDetailModal({
                       }
                       setShareModalOpen(true);
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 dark:border-zinc-800 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-900 transition cursor-pointer"
+                    title="Partager ce son"
+                    aria-label="Partager ce son"
+                    className="h-10 w-10 rounded-full border border-slate-200 dark:border-zinc-800 inline-flex items-center justify-center text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-900 transition cursor-pointer"
                   >
-                    <Share2 size={13} className="text-emerald-500" />
-                    Partager
+                    <Share2 size={15} className="text-emerald-500" />
                   </button>
                 </div>
               </div>
@@ -2162,7 +2151,6 @@ export function TrackDetailModal({
                     onClick={() => {
                       setLyricsPickerOpen(false);
                       onOpenLyrics(track);
-                      onClose();
                     }}
                     className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#8C271E] text-white shadow-xs shadow-[#8C271E]/20 px-3 py-2 text-xs font-semibold hover:opacity-90 transition cursor-pointer"
                   >

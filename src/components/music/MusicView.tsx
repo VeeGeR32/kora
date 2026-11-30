@@ -1,11 +1,10 @@
-import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
   ArrowDownAZ,
   Calendar,
   GitBranch,
   HardDrive,
-  Heart,
   Layers,
   ListChecks,
   Pause,
@@ -15,14 +14,12 @@ import {
   Search,
   Shuffle,
   Star,
-  Users,
 } from 'lucide-react';
 import type { MusicTrack, SocialTrackItem } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { useAudioPlayer } from '../../context/AudioPlayerContext';
 import { DrivePermanentSetupModal, DriveSourcesManager } from './DrivePermanentSetupModal';
 import {
-  getCoverGradientStyle,
   groupMusicTracks,
   parseTrackVersion,
   type TrackGroup,
@@ -76,12 +73,27 @@ import {
   resolveTrackRatings,
 } from '../../lib/trackCover';
 
-export type MusicSubTab = 'dashboard' | 'library' | 'projects' | 'lyrics' | 'social' | 'profile';
+export type MusicSubTab = 'dashboard' | 'library' | 'projects' | 'lyrics' | 'profile';
+type NavTabKey = MusicSubTab | 'settings' | 'docs';
+
+interface TabActivityState {
+  openProjectId: string | null;
+  openPlaylistId: string | null;
+  showNewProj: boolean;
+  detailTarget: { groupKey: string; trackId: string } | null;
+}
+
+const EMPTY_TAB_STATE: TabActivityState = {
+  openProjectId: null,
+  openPlaylistId: null,
+  showNewProj: false,
+  detailTarget: null,
+};
 
 interface MusicViewProps {
   subTab: MusicSubTab;
   onSubTabChange: (next: MusicSubTab) => void;
-  navResetNonce?: number;
+  tabResetRequest?: { page: NavTabKey; nonce: number } | null;
   isSettingsOpen?: boolean;
   onOpenSettings?: () => void;
   isDocsOpen?: boolean;
@@ -93,7 +105,7 @@ type LibrarySort = 'recent' | 'name' | 'versions' | 'rating' | 'potential' | 'ga
 export function MusicView({
   subTab,
   onSubTabChange,
-  navResetNonce = 0,
+  tabResetRequest = null,
   isSettingsOpen = false,
   onOpenSettings,
   isDocsOpen = false,
@@ -101,13 +113,11 @@ export function MusicView({
 }: MusicViewProps) {
   const {
     state,
-    cloudUser,
     lastCloudSyncAt,
     autoSyncingDrive,
     driveSources,
     playlists,
     likedSocialTracks,
-    toggleLikeSocialTrack,
     syncAllConnectedDrives,
     updateMusicTrack,
     setTrackGroupFavorite,
@@ -119,6 +129,106 @@ export function MusicView({
 
   const player = useAudioPlayer();
   const musicCloudSyncedRef = useRef(false);
+
+  const activeKey: NavTabKey = isSettingsOpen ? 'settings' : isDocsOpen ? 'docs' : subTab;
+
+  // Per-tab preserved activity stacks (e.g., Projects -> My Project -> My Track survives round-trips to Lyrics!)
+  const [tabStacks, setTabStacks] = useState<Partial<Record<NavTabKey, TabActivityState>>>(() => {
+    const initialProj = state.preferences.lastSession?.openMusicProjectId || null;
+    if (!initialProj) return {};
+    const initialTab: NavTabKey =
+      subTab === 'projects' || subTab === 'dashboard' || subTab === 'library'
+        ? subTab
+        : 'projects';
+    return {
+      [initialTab]: { ...EMPTY_TAB_STATE, openProjectId: initialProj },
+    };
+  });
+
+  const updateTabStack = useCallback(
+    (
+      key: NavTabKey,
+      updater: Partial<TabActivityState> | ((prev: TabActivityState) => TabActivityState)
+    ) => {
+      setTabStacks((prev) => {
+        const cur = prev[key] || EMPTY_TAB_STATE;
+        const next =
+          typeof updater === 'function' ? updater(cur) : { ...cur, ...updater };
+        return { ...prev, [key]: next };
+      });
+    },
+    []
+  );
+
+  const currentTabState = tabStacks[activeKey] || EMPTY_TAB_STATE;
+  const openProjectId = currentTabState.openProjectId;
+  const openPlaylistId = currentTabState.openPlaylistId;
+  const showNewProj = currentTabState.showNewProj;
+  const detailTarget = currentTabState.detailTarget;
+
+  const setOpenProjectId = useCallback(
+    (id: string | null) => {
+      updateTabStack(activeKey, { openProjectId: id });
+      updateLastSession({ openMusicProjectId: id || undefined });
+    },
+    [activeKey, updateTabStack, updateLastSession]
+  );
+
+  const setOpenPlaylistId = useCallback(
+    (id: string | null) => {
+      updateTabStack(activeKey, { openPlaylistId: id });
+    },
+    [activeKey, updateTabStack]
+  );
+
+  const setShowNewProj = useCallback(
+    (v: boolean) => {
+      updateTabStack(activeKey, { showNewProj: v });
+    },
+    [activeKey, updateTabStack]
+  );
+
+  const setDetailTarget = useCallback(
+    (target: { groupKey: string; trackId: string } | null) => {
+      updateTabStack(activeKey, { detailTarget: target });
+    },
+    [activeKey, updateTabStack]
+  );
+
+  // Save & restore exact scroll position per tab when switching tabs
+  const scrollByTabRef = useRef<Partial<Record<NavTabKey, number>>>({});
+  const prevActiveKeyRef = useRef<NavTabKey>(activeKey);
+  const [skipSubPageAutoScroll, setSkipSubPageAutoScroll] = useState(false);
+
+  // Track continuous scrollY of the active tab so it's always fresh before switching
+  useEffect(() => {
+    const onScroll = () => {
+      scrollByTabRef.current[activeKey] = Math.round(window.scrollY || 0);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [activeKey]);
+
+  useLayoutEffect(() => {
+    if (prevActiveKeyRef.current === activeKey) return;
+    prevActiveKeyRef.current = activeKey;
+    const savedY = scrollByTabRef.current[activeKey] || 0;
+    setSkipSubPageAutoScroll(true);
+    window.scrollTo({ top: savedY, behavior: 'auto' });
+    const rafId = window.requestAnimationFrame(() => {
+      window.scrollTo({ top: savedY, behavior: 'auto' });
+      window.setTimeout(() => setSkipSubPageAutoScroll(false), 60);
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [activeKey]);
+
+  // Keep LyricsStudio mounted once visited so its open sheet, filters, folder, and undo history stay intact across tab switches
+  const [hasVisitedLyrics, setHasVisitedLyrics] = useState(subTab === 'lyrics');
+  useEffect(() => {
+    if (subTab === 'lyrics' && !hasVisitedLyrics) {
+      setHasVisitedLyrics(true);
+    }
+  }, [subTab, hasVisitedLyrics]);
 
   const setSubTab = (next: MusicSubTab) => {
     if (next !== 'lyrics') {
@@ -132,10 +242,9 @@ export function MusicView({
     docId: string;
     nonce: number;
   } | null>(null);
+  const [lyricsResetNonce, setLyricsResetNonce] = useState(0);
   const [lyricsReturnContext, setLyricsReturnContext] = useState<{
     prevSubTab: MusicSubTab;
-    detailTarget: { groupKey: string; trackId: string } | null;
-    openProjectId: string | null;
   } | null>(null);
   const [showAllFavoritesMobile, setShowAllFavoritesMobile] = useState(false);
 
@@ -147,28 +256,28 @@ export function MusicView({
     }
   }, [subTab]);
 
-  // Close open Project / Song Page / Text overlays whenever the user explicitly taps a bottom/sidebar nav tab
+  // Reset ONLY the explicitly tapped already-active tab back to its root
   useEffect(() => {
-    if (navResetNonce === 0) return;
-    setShowNewProj(false);
-    setOpenProjectId(null);
-    setOpenPlaylistId(null);
-    setDetailTarget(null);
+    if (!tabResetRequest) return;
+    const targetPage = tabResetRequest.page;
+    updateTabStack(targetPage, EMPTY_TAB_STATE);
+    scrollByTabRef.current[targetPage] = 0;
     setContextMenu(null);
     setStudioContextMenu(null);
-    setLyricsOpenRequest(null);
-    setLyricsReturnContext(null);
-  }, [navResetNonce]);
+    if (targetPage === 'lyrics') {
+      setLyricsOpenRequest(null);
+      setLyricsReturnContext(null);
+      setLyricsResetNonce((n) => n + 1);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [tabResetRequest?.nonce]);
 
   // Selected version override per groupKey (defaults to latest version)
   const [selectedVersionByGroup, setSelectedVersionByGroup] = useState<Record<string, string>>({});
 
-  // Context Menu, Studio Global Context Menu, Track Detail Modal & Manual Version Link Modal
+  // Context Menu, Studio Global Context Menu & Manual Version Link Modal
   const [contextMenu, setContextMenu] = useState<TrackContextMenuState | null>(null);
   const [studioContextMenu, setStudioContextMenu] = useState<StudioContextMenuTarget | null>(null);
-  const [detailTarget, setDetailTarget] = useState<{ groupKey: string; trackId: string } | null>(
-    null
-  );
   const [linkModal, setLinkModal] = useState<LinkVersionModalState | null>(null);
 
   // Global right-click anywhere on the page (background, sidebar, header, settings, etc.)
@@ -205,28 +314,28 @@ export function MusicView({
     'all' | 'active' | 'playlists' | 'archived'
   >('all');
 
-  // Full-page Apple Studio project/playlist creation & open states
-  const [showNewProj, setShowNewProj] = useState(false);
-  const [openPlaylistId, setOpenPlaylistId] = useState<string | null>(null);
-  const [socialTargetArtistUid, setSocialTargetArtistUid] = useState<string | null>(null);
-  const [socialTargetTrack, setSocialTargetTrack] = useState<SocialTrackItem | null>(null);
-  const [openProjectId, setOpenProjectIdState] = useState<string | null>(
-    () => state.preferences.lastSession?.openMusicProjectId || null
-  );
-
-  const setOpenProjectId = (id: string | null) => {
-    setOpenProjectIdState(id);
-    updateLastSession({ openMusicProjectId: id || undefined });
-  };
-
-  // Adopt remote lastSession sub-tab / open project / open lyrics on initial cloud hydration
+  // Adopt remote lastSession sub-tab / open project on initial cloud hydration
   useEffect(() => {
     if (!lastCloudSyncAt || musicCloudSyncedRef.current) return;
     musicCloudSyncedRef.current = true;
     const ls = state.preferences.lastSession;
     if (!ls) return;
-    if (ls.musicSubTab) onSubTabChange(ls.musicSubTab);
-    if (ls.openMusicProjectId) setOpenProjectIdState(ls.openMusicProjectId);
+    const safeSub: MusicSubTab | null =
+      ls.musicSubTab === 'dashboard' ||
+      ls.musicSubTab === 'library' ||
+      ls.musicSubTab === 'projects' ||
+      ls.musicSubTab === 'lyrics' ||
+      ls.musicSubTab === 'profile'
+        ? ls.musicSubTab
+        : null;
+    if (safeSub) onSubTabChange(safeSub);
+    if (ls.openMusicProjectId) {
+      const targetTab: NavTabKey =
+        safeSub === 'projects' || safeSub === 'dashboard' || safeSub === 'library'
+          ? safeSub
+          : 'projects';
+      updateTabStack(targetTab, { openProjectId: ls.openMusicProjectId });
+    }
   }, [lastCloudSyncAt]);
 
   // Grouped tracks (deduplicated by project/base name, latest version promoted to front!)
@@ -384,73 +493,62 @@ export function MusicView({
     }
   };
 
-  // Open Song Page automatically when user taps cover art inside the maximized audio player
+  // Open Song Page automatically when user taps cover art inside the maximized audio player or Global Search
   useEffect(() => {
     if (!player.pendingOpenTrackId) return;
     const targetId = player.pendingOpenTrackId;
     const grp = trackGroups.find((g) => g.allTrackIds.includes(targetId));
     if (grp) {
-      setOpenProjectId(null);
-      setDetailTarget({ groupKey: grp.groupKey, trackId: targetId });
-      if (subTab === 'lyrics') setSubTab('dashboard');
+      const targetTab: MusicSubTab =
+        subTab === 'dashboard' || subTab === 'library' || subTab === 'projects'
+          ? subTab
+          : 'library';
+      updateTabStack(targetTab, {
+        openProjectId: null,
+        openPlaylistId: null,
+        showNewProj: false,
+        detailTarget: { groupKey: grp.groupKey, trackId: targetId },
+      });
+      if (targetTab !== subTab) setSubTab(targetTab);
     }
     player.clearPendingOpenTrackPage();
   }, [player.pendingOpenTrackId, trackGroups]);
 
-  // Open Lyrics Editor automatically when user taps "Éditer" from the player's Lyrics sheet
+  // Open Lyrics Editor automatically when user taps "Éditer" from the player's Lyrics sheet or Global Search
   useEffect(() => {
     if (!player.pendingOpenLyricsDocId) return;
     const docId = player.pendingOpenLyricsDocId;
-    setDetailTarget(null);
-    setOpenProjectId(null);
+    updateTabStack('lyrics', EMPTY_TAB_STATE);
     setLyricsOpenRequest({ docId, nonce: Date.now() });
     setSubTab('lyrics');
     player.clearPendingOpenLyricsDoc();
   }, [player.pendingOpenLyricsDocId]);
 
-  // Open Project Page automatically when user taps project name inside the player
+  // Open Project Page automatically when user taps project name inside the player or Global Search
   useEffect(() => {
     if (!player.pendingOpenProjectId) return;
     const projId = player.pendingOpenProjectId;
-    setDetailTarget(null);
-    setOpenPlaylistId(null);
-    setShowNewProj(false);
-    setOpenProjectId(projId);
-    if (subTab === 'lyrics' || subTab === 'profile' || subTab === 'social') {
-      setSubTab('projects');
-    }
+    updateTabStack('projects', {
+      openProjectId: projId,
+      detailTarget: null,
+      openPlaylistId: null,
+      showNewProj: false,
+    });
+    updateLastSession({ openMusicProjectId: projId });
+    if (subTab !== 'projects') setSubTab('projects');
     player.clearPendingOpenProjectPage();
   }, [player.pendingOpenProjectId]);
 
   // Open Artist Profile automatically when user taps author name inside the player
   useEffect(() => {
     if (!player.pendingOpenProfileUid) return;
-    const targetUid = player.pendingOpenProfileUid;
-    setDetailTarget(null);
-    setOpenProjectId(null);
-    setOpenPlaylistId(null);
-    setShowNewProj(false);
-    if (targetUid === 'me' || targetUid === cloudUser?.uid) {
-      setSocialTargetArtistUid(null);
-      setSubTab('profile');
-    } else {
-      setSocialTargetArtistUid(targetUid);
-      setSubTab('social');
-    }
+    setSubTab('profile');
     player.clearPendingOpenProfile();
-  }, [player.pendingOpenProfileUid, cloudUser?.uid]);
+  }, [player.pendingOpenProfileUid]);
 
   const openLinkedLyrics = (track: MusicTrack) => {
-    // Remember exact place the user came from so "Retour" in Textes brings them right back!
-    setLyricsReturnContext({
-      prevSubTab: subTab,
-      detailTarget,
-      openProjectId,
-    });
-
-    // Always close Song Page AND Project Page so the Text opens immediately on top!
-    setDetailTarget(null);
-    setOpenProjectId(null);
+    // Remember outgoing tab — its exact Project -> Song stack stays preserved in tabStacks!
+    setLyricsReturnContext({ prevSubTab: subTab });
 
     const grp = trackGroups.find((g) => g.allTrackIds.includes(track.id));
     const existingDoc = findLinkedLyricsForTrack(
@@ -462,7 +560,7 @@ export function MusicView({
 
     if (existingDoc) {
       setLyricsOpenRequest({ docId: existingDoc.id, nonce: Date.now() });
-      setSubTab('lyrics');
+      onSubTabChange('lyrics');
       return;
     }
 
@@ -473,7 +571,7 @@ export function MusicView({
     });
     updateMusicTrack(track.id, { linkedLyricsId: newDocId });
     setLyricsOpenRequest({ docId: newDocId, nonce: Date.now() });
-    setSubTab('lyrics');
+    onSubTabChange('lyrics');
   };
 
   const handleToggleFavorite = (group: TrackGroup) => {
@@ -878,8 +976,7 @@ export function MusicView({
                     library: 'Sons',
                     projects: 'Projets',
                     lyrics: 'Textes',
-                    social: 'Communauté & Social',
-                    profile: 'Mon Profil & Portfolio',
+                    profile: 'Mon Profil',
                   } as Record<MusicSubTab, string>
                 )[subTab];
 
@@ -944,23 +1041,21 @@ export function MusicView({
       ) : isDocsOpen ? (
         <DocumentationPage
           onNavigateTab={(tab) => {
-            setShowNewProj(false);
-            setDetailTarget(null);
-            setOpenProjectId(null);
             setSubTab(tab);
           }}
           onOpenDriveManager={() => setPermanentSetupOpen(true)}
           onCreateProject={() => {
-            setDetailTarget(null);
-            setOpenProjectId(null);
+            updateTabStack('projects', {
+              openProjectId: null,
+              openPlaylistId: null,
+              detailTarget: null,
+              showNewProj: true,
+            });
             setSubTab('projects');
-            setShowNewProj(true);
           }}
           onCreateLyrics={() => {
             const newDocId = addLyricsDoc({ title: 'Nouveau texte' });
-            setShowNewProj(false);
-            setDetailTarget(null);
-            setOpenProjectId(null);
+            updateTabStack('lyrics', EMPTY_TAB_STATE);
             setLyricsOpenRequest({ docId: newDocId, nonce: Date.now() });
             setSubTab('lyrics');
           }}
@@ -983,6 +1078,7 @@ export function MusicView({
           group={detailGroup}
           selectedTrackId={detailTarget?.trackId || null}
           activeProjectId={openProjectId}
+          skipAutoScrollTop={skipSubPageAutoScroll}
           onSelectVersion={(trackId) => {
             if (detailGroup) handleSelectVersion(detailGroup.groupKey, trackId, false);
           }}
@@ -1022,14 +1118,10 @@ export function MusicView({
       ) : openProjectId ? (
         <ProjectAlbumModal
           projectId={openProjectId}
+          skipAutoScrollTop={skipSubPageAutoScroll}
           onClose={() => setOpenProjectId(null)}
           onOpenProject={(nextProjId) => setOpenProjectId(nextProjId)}
-          onOpenProfile={() => {
-            setOpenProjectId(null);
-            setDetailTarget(null);
-            setSocialTargetArtistUid(null);
-            setSubTab('profile');
-          }}
+          onOpenProfile={() => setSubTab('profile')}
           onOpenTrackDetails={(trackId) => {
             const grp = trackGroups.find((g) => g.allTrackIds.includes(trackId));
             if (grp) setDetailTarget({ groupKey: grp.groupKey, trackId });
@@ -1052,19 +1144,8 @@ export function MusicView({
           onOpenOwnTrack={(trackId) => {
             const grp = trackGroups.find((g) => g.allTrackIds.includes(trackId));
             if (grp) {
-              setOpenPlaylistId(null);
               setDetailTarget({ groupKey: grp.groupKey, trackId });
             }
-          }}
-          onOpenSocialTrack={(soc) => {
-            setOpenPlaylistId(null);
-            setSocialTargetTrack(soc);
-            setSubTab('social');
-          }}
-          onOpenArtistProfile={(artistUid) => {
-            setOpenPlaylistId(null);
-            setSocialTargetArtistUid(artistUid);
-            setSubTab('social');
           }}
         />
       ) : null}
@@ -1295,163 +1376,6 @@ export function MusicView({
           </section>
 
           {renderProjectsSection(true)}
-
-          {/* ===== FEATURED SECTION 4: SONS LIKÉS (COMMUNAUTÉ KORA SOCIAL) ===== */}
-          <section className="space-y-3 pt-1">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Heart size={15} className="text-rose-500" fill="currentColor" />
-                <h2 className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
-                  Sons likés · Communauté
-                </h2>
-                {likedSocialTracks.length > 0 && (
-                  <span className="font-mono text-[11px] text-slate-400">
-                    ({likedSocialTracks.length})
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center gap-2">
-                {likedSocialTracks.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const q = likedSocialTracks.map(socialTrackToMusicTrack);
-                      if (q.length > 0) void player.playShuffled(q);
-                    }}
-                    title="Lecture aléatoire des sons likés"
-                    className="h-8 w-8 rounded-full inline-flex items-center justify-center text-slate-500 dark:text-zinc-400 hover:text-slate-950 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-zinc-800 transition cursor-pointer"
-                  >
-                    <Shuffle size={14} />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setSubTab('social')}
-                  className="text-xs font-medium text-[#8C271E] dark:text-[#E56B5F] hover:underline cursor-pointer"
-                >
-                  Explorer la communauté →
-                </button>
-              </div>
-            </div>
-
-            {likedSocialTracks.length === 0 ? (
-              <div className="tempo-card rounded-2xl px-4 py-5 flex flex-col sm:flex-row items-center justify-between gap-3">
-                <p className="text-xs text-slate-400">
-                  Découvre les projets des autres artistes sur <strong>Rowav Social</strong> — tous les sons que tu likes (<span className="text-rose-500 font-semibold">♥</span>) apparaissent ici et peuvent être ajoutés à tes playlists.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setSubTab('social')}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-[#8C271E] hover:bg-[#A32E24] text-white px-3.5 py-1.5 text-xs font-semibold shadow-xs shadow-[#8C271E]/25 shrink-0 cursor-pointer"
-                >
-                  <Users size={12} /> Découvrir les sons
-                </button>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                {likedSocialTracks.slice(0, 6).map((soc) => {
-                  const playable = socialTrackToMusicTrack(soc);
-                  const isCurrent = player.currentTrack?.id === playable.id;
-                  const isPlayingThis = isCurrent && player.isPlaying;
-                  const queue = likedSocialTracks.map(socialTrackToMusicTrack);
-
-                  return (
-                    <div
-                      key={soc.id}
-                      onClick={() => {
-                        setSocialTargetTrack(soc);
-                        setSubTab('social');
-                      }}
-                      title="Clic sur la carte pour ouvrir la fiche du son · Clic sur ▶ pour écouter"
-                      className={`tempo-card rounded-2xl p-3.5 flex items-center justify-between gap-3 transition cursor-pointer ${
-                        isCurrent
-                          ? 'ring-1 ring-[#8C271E] bg-[#8C271E]/8'
-                          : 'hover:border-[#8C271E]/40'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (isCurrent) {
-                              player.togglePlay();
-                            } else {
-                              void player.playTrack(playable, 0, queue);
-                            }
-                          }}
-                          title={isPlayingThis ? 'Pause' : 'Écouter ce son'}
-                          className="relative h-12 w-12 rounded-xl overflow-hidden shrink-0 flex items-center justify-center text-white font-bold text-xs shadow-xs cursor-pointer"
-                          style={getCoverGradientStyle(soc.coverGradient)}
-                        >
-                          {soc.coverUrl ? (
-                            <img
-                              src={soc.coverUrl}
-                              alt={soc.title}
-                              className="h-full w-full object-cover"
-                            />
-                          ) : (
-                            soc.title.slice(0, 2).toUpperCase()
-                          )}
-                          <span className="absolute inset-0 bg-black/35 flex items-center justify-center text-white">
-                            {isPlayingThis ? (
-                              <Pause size={15} fill="currentColor" />
-                            ) : (
-                              <Play size={15} fill="currentColor" className="ml-0.5" />
-                            )}
-                          </span>
-                        </button>
-
-                        <div className="min-w-0">
-                          <p
-                            className={`text-xs font-bold truncate ${
-                              isCurrent ? 'text-[#8C271E] dark:text-[#E56B5F]' : 'text-slate-900 dark:text-zinc-100'
-                            }`}
-                          >
-                            {soc.title}
-                          </p>
-                          <div className="flex items-center gap-1.5 text-[11px] text-slate-400 truncate">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setSocialTargetArtistUid(soc.ownerUid);
-                                setSubTab('social');
-                              }}
-                              className="hover:text-[#8C271E] dark:hover:text-[#E56B5F] hover:underline truncate cursor-pointer"
-                            >
-                              {soc.artist}
-                            </button>
-                            {soc.myRating && (
-                              <>
-                                <span>·</span>
-                                <span className="font-mono text-[#8C271E] dark:text-[#E56B5F] font-semibold">
-                                  ★ {soc.myRating}/10
-                                </span>
-                              </>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggleLikeSocialTrack(soc, false);
-                          notify(`« ${soc.title} » retiré des sons likés`);
-                        }}
-                        title="Retirer des sons likés"
-                        className="h-8 w-8 rounded-full bg-rose-500/10 text-rose-500 inline-flex items-center justify-center shrink-0 hover:bg-rose-500/20 transition cursor-pointer"
-                      >
-                        <Heart size={13} fill="currentColor" />
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
         </div>
       )}
 
@@ -1668,54 +1592,67 @@ export function MusicView({
         </div>
       )}
 
-      {/* ================= TAB 3: TEXTES STUDIO ÉCRITURE ================= */}
-      {subTab === 'lyrics' && (
-        <Suspense fallback={<LazyViewFallback />}>
-          <LyricsStudio
-            initialDocId={null}
-            openRequest={lyricsOpenRequest}
-            resetNonce={navResetNonce}
-            backLabel={lyricsReturnContext ? 'Retour' : 'Textes'}
-            onOpenDocContextMenu={(e, doc) => {
-              setContextMenu(null);
-              setStudioContextMenu({
-                kind: 'lyrics',
-                doc,
-                x: e.clientX,
-                y: e.clientY,
-              });
-            }}
-            onCloseDoc={() => {
-              setLyricsOpenRequest(null);
-              updateLastSession({ selectedLyricsId: undefined });
-              if (lyricsReturnContext) {
-                const ctx = lyricsReturnContext;
-                setLyricsReturnContext(null);
-                onSubTabChange(ctx.prevSubTab);
-                setOpenProjectId(ctx.openProjectId);
-                setDetailTarget(ctx.detailTarget);
-              }
-            }}
-          />
-        </Suspense>
-      )}
-
-      {/* ================= TAB 4 & 5: ROWAV SOCIAL & PROFIL ARTISTE PORTFOLIO ================= */}
-      {(subTab === 'social' || subTab === 'profile') && (
+      {/* ================= TAB 4: PROFIL ARTISTE ================= */}
+      {subTab === 'profile' && (
         <Suspense fallback={<LazyViewFallback />}>
           <SocialHubView
-            initialMode={subTab === 'profile' ? 'profile' : 'discover'}
-            initialArtistUid={
-              subTab === 'profile' ? null : socialTargetArtistUid
-            }
-            initialSocialTrack={subTab === 'profile' ? null : socialTargetTrack}
-            onClearInitialSocialTrack={() => setSocialTargetTrack(null)}
-            onOpenOwnProject={(projId) => setOpenProjectId(projId)}
-            onOpenPlaylist={(plId) => setOpenPlaylistId(plId)}
+            initialMode="profile"
+            profileOnly
+            onOpenOwnProject={(projId) => {
+              updateTabStack('projects', {
+                openProjectId: projId,
+                openPlaylistId: null,
+                showNewProj: false,
+                detailTarget: null,
+              });
+              updateLastSession({ openMusicProjectId: projId });
+              onSubTabChange('projects');
+            }}
+            onOpenPlaylist={(plId) => {
+              updateTabStack('projects', {
+                openPlaylistId: plId,
+                openProjectId: null,
+                showNewProj: false,
+                detailTarget: null,
+              });
+              onSubTabChange('projects');
+            }}
           />
         </Suspense>
       )}
         </>
+      )}
+
+      {/* ================= TAB 3: TEXTES STUDIO ÉCRITURE (KEPT MOUNTED ONCE VISITED!) ================= */}
+      {hasVisitedLyrics && (
+        <div className={subTab === 'lyrics' && !hasActiveSubPage ? '' : 'hidden'}>
+          <Suspense fallback={<LazyViewFallback />}>
+            <LyricsStudio
+              initialDocId={null}
+              openRequest={lyricsOpenRequest}
+              resetNonce={lyricsResetNonce}
+              backLabel={lyricsReturnContext ? 'Retour' : 'Textes'}
+              onOpenDocContextMenu={(e, doc) => {
+                setContextMenu(null);
+                setStudioContextMenu({
+                  kind: 'lyrics',
+                  doc,
+                  x: e.clientX,
+                  y: e.clientY,
+                });
+              }}
+              onCloseDoc={() => {
+                setLyricsOpenRequest(null);
+                updateLastSession({ selectedLyricsId: undefined });
+                if (lyricsReturnContext) {
+                  const ctx = lyricsReturnContext;
+                  setLyricsReturnContext(null);
+                  onSubTabChange(ctx.prevSubTab);
+                }
+              }}
+            />
+          </Suspense>
+        </div>
       )}
 
       {/* ================= CONTEXT MENU & UTILITY MODALS ================= */}
@@ -1744,37 +1681,39 @@ export function MusicView({
         menu={studioContextMenu}
         onClose={() => setStudioContextMenu(null)}
         onNavigateTab={(tab) => {
-          setShowNewProj(false);
-          setDetailTarget(null);
-          setOpenProjectId(null);
           setSubTab(tab);
         }}
         onOpenSettings={onOpenSettings}
         onOpenDocs={onOpenDocs}
         onOpenProject={(projId) => {
-          setShowNewProj(false);
-          setDetailTarget(null);
-          setOpenProjectId(projId);
+          updateTabStack('projects', {
+            openProjectId: projId,
+            openPlaylistId: null,
+            showNewProj: false,
+            detailTarget: null,
+          });
+          updateLastSession({ openMusicProjectId: projId });
+          if (subTab !== 'projects') onSubTabChange('projects');
         }}
         onCreateProject={() => {
-          setDetailTarget(null);
-          setOpenProjectId(null);
-          setShowNewProj(true);
+          updateTabStack('projects', {
+            openProjectId: null,
+            openPlaylistId: null,
+            detailTarget: null,
+            showNewProj: true,
+          });
+          if (subTab !== 'projects') onSubTabChange('projects');
         }}
         onOpenLyricsDoc={(docId) => {
-          setShowNewProj(false);
-          setDetailTarget(null);
-          setOpenProjectId(null);
+          updateTabStack('lyrics', EMPTY_TAB_STATE);
           setLyricsOpenRequest({ docId, nonce: Date.now() });
-          setSubTab('lyrics');
+          onSubTabChange('lyrics');
         }}
         onCreateLyricsDoc={() => {
           const newDocId = addLyricsDoc({ title: 'Nouveau texte' });
-          setShowNewProj(false);
-          setDetailTarget(null);
-          setOpenProjectId(null);
+          updateTabStack('lyrics', EMPTY_TAB_STATE);
           setLyricsOpenRequest({ docId: newDocId, nonce: Date.now() });
-          setSubTab('lyrics');
+          onSubTabChange('lyrics');
         }}
         onOpenDriveManager={() => setPermanentSetupOpen(true)}
         onSyncDrives={() => void handleSyncAllDrive(true)}

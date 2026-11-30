@@ -65,6 +65,7 @@ export type SocialViewMode = 'discover' | 'profile' | 'messages';
 
 interface SocialHubViewProps {
   initialMode?: SocialViewMode;
+  profileOnly?: boolean;
   initialArtistUid?: string | null;
   initialSocialTrack?: SocialTrackItem | null;
   onClearInitialSocialTrack?: () => void;
@@ -74,6 +75,7 @@ interface SocialHubViewProps {
 
 export function SocialHubView({
   initialMode = 'discover',
+  profileOnly = false,
   initialArtistUid = null,
   initialSocialTrack = null,
   onClearInitialSocialTrack,
@@ -796,7 +798,8 @@ export function SocialHubView({
 
   return (
     <div className="space-y-6 pb-12">
-      {/* Top Sub-Navigation Bar */}
+      {/* Top Sub-Navigation Bar (hidden in standalone Profile mode) */}
+      {!profileOnly && (
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="inline-flex items-center rounded-2xl border border-slate-200/80 dark:border-zinc-800 bg-white dark:bg-[#141010] p-1">
           <button
@@ -875,6 +878,7 @@ export function SocialHubView({
           </button>
         </div>
       </div>
+      )}
 
       {/* ================= SUB-VIEW A: UNIFIED COMMUNITY SONG PAGE (identical layout to TrackDetailModal!) ================= */}
       {activeSocialTrack ? (
@@ -1640,7 +1644,7 @@ export function SocialHubView({
 
                       <div className="min-w-0 flex-1 space-y-2 pb-1">
                         <div className="inline-flex items-center gap-1.5 rounded-full bg-white/15 backdrop-blur-md text-white px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider">
-                          <Sparkles size={11} /> Profil Public
+                          <Sparkles size={11} /> {profileOnly ? 'Profil Artiste' : 'Profil Public'}
                         </div>
                         <h1 className="text-3xl sm:text-5xl font-black tracking-tight text-white drop-shadow-xs truncate">
                           {activeArtistProfile.name}
@@ -1660,14 +1664,29 @@ export function SocialHubView({
                               </span>
                             </>
                           )}
-                          <span>·</span>
-                          <span className="font-semibold text-white">
-                            {activeArtistProfile.followersCount} abonné{activeArtistProfile.followersCount > 1 ? 's' : ''}
-                          </span>
-                          <span>·</span>
-                          <span>
-                            {artistTracks.length} son{artistTracks.length > 1 ? 's' : ''} · {artistPublishedProjects.length} projet{artistPublishedProjects.length > 1 ? 's' : ''}
-                          </span>
+                          {profileOnly ? (
+                            <>
+                              <span>·</span>
+                              <span className="font-semibold text-white">
+                                {trackGroups.length} son{trackGroups.length > 1 ? 's' : ''}
+                              </span>
+                              <span>·</span>
+                              <span>
+                                {state.musicProjects.length} projet{state.musicProjects.length > 1 ? 's' : ''} · {state.lyricsDocs.filter((d) => !d.deletedAt).length} texte{state.lyricsDocs.filter((d) => !d.deletedAt).length > 1 ? 's' : ''}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <span>·</span>
+                              <span className="font-semibold text-white">
+                                {activeArtistProfile.followersCount} abonné{activeArtistProfile.followersCount > 1 ? 's' : ''}
+                              </span>
+                              <span>·</span>
+                              <span>
+                                {artistTracks.length} son{artistTracks.length > 1 ? 's' : ''} · {artistPublishedProjects.length} projet{artistPublishedProjects.length > 1 ? 's' : ''}
+                              </span>
+                            </>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -1676,7 +1695,7 @@ export function SocialHubView({
                   {/* Spotify-Style Action Bar */}
                   <div className="px-6 py-4 sm:px-8 flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-[#131317]">
                     <div className="flex flex-wrap items-center gap-2.5">
-                      {artistTracks.length > 0 && (
+                      {!profileOnly && artistTracks.length > 0 && (
                         <button
                           type="button"
                           onClick={() => handlePlaySocialTrack(artistTracks[0], artistTracks)}
@@ -1703,13 +1722,15 @@ export function SocialHubView({
                           >
                             <Pencil size={12} /> Modifier le profil
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => setShowPublishSheet(true)}
-                            className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 dark:bg-zinc-800 hover:bg-slate-200 dark:hover:bg-zinc-700 px-4 py-2 text-xs font-semibold text-slate-800 dark:text-zinc-100 transition cursor-pointer"
-                          >
-                            <Plus size={13} /> Publier un projet
-                          </button>
+                          {!profileOnly && (
+                            <button
+                              type="button"
+                              onClick={() => setShowPublishSheet(true)}
+                              className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 dark:bg-zinc-800 hover:bg-slate-200 dark:hover:bg-zinc-700 px-4 py-2 text-xs font-semibold text-slate-800 dark:text-zinc-100 transition cursor-pointer"
+                            >
+                              <Plus size={13} /> Publier un projet
+                            </button>
+                          )}
                         </>
                       ) : (
                         <>
@@ -1758,6 +1779,96 @@ export function SocialHubView({
                   </div>
                 </div>
 
+                {profileOnly ? (
+                  <>
+                    {/* My Studio Projects */}
+                    <section className="space-y-3">
+                      <div className="flex items-center justify-between">
+                        <h2 className="text-base font-bold text-slate-900 dark:text-zinc-100">
+                          Mes Projets ({state.musicProjects.length})
+                        </h2>
+                      </div>
+                      {state.musicProjects.length === 0 ? (
+                        <div className="tempo-card rounded-3xl p-8 text-center">
+                          <p className="text-xs text-slate-400">
+                            Aucun projet créé pour l’instant.
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+                          {state.musicProjects.map((proj) => (
+                            <div
+                              key={proj.id}
+                              onClick={() => onOpenOwnProject?.(proj.id)}
+                              className="group cursor-pointer space-y-2"
+                            >
+                              <div className="relative aspect-square w-full rounded-[24px] overflow-hidden shadow-md border border-slate-200/70 dark:border-zinc-800/80 transition group-hover:scale-[1.015]">
+                                <ProjectCoverArtwork
+                                  title={proj.title}
+                                  projectCoverUrl={proj.coverDataUrl}
+                                  gradientId={proj.coverGradient}
+                                />
+                                <span className="absolute top-2.5 left-2.5 rounded-full bg-black/45 backdrop-blur-md px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-white">
+                                  {proj.kind}
+                                </span>
+                              </div>
+                              <div className="px-0.5">
+                                <h3 className="text-sm font-bold text-slate-900 dark:text-zinc-100 truncate">
+                                  {proj.title}
+                                </h3>
+                                <p className="text-[11px] text-slate-400">
+                                  {proj.trackIds.length} titre{proj.trackIds.length > 1 ? 's' : ''}
+                                </p>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </section>
+
+                    {/* My Playlists */}
+                    {playlists.length > 0 && (
+                      <section className="space-y-3">
+                        <h2 className="text-base font-bold text-slate-900 dark:text-zinc-100">
+                          Mes Playlists ({playlists.length})
+                        </h2>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+                          {playlists.map((pl) => (
+                            <div
+                              key={pl.id}
+                              onClick={() => onOpenPlaylist?.(pl.id)}
+                              className="tempo-card rounded-2xl p-3.5 flex items-center gap-3 hover:border-[#8C271E]/40 transition cursor-pointer"
+                            >
+                              <div
+                                className="h-12 w-12 rounded-xl flex items-center justify-center text-white font-bold text-xs shrink-0 overflow-hidden"
+                                style={getCoverGradientStyle(pl.coverGradient)}
+                              >
+                                {pl.coverDataUrl ? (
+                                  <img
+                                    src={pl.coverDataUrl}
+                                    alt={pl.title}
+                                    className="h-full w-full object-cover"
+                                  />
+                                ) : (
+                                  <ListMusic size={18} />
+                                )}
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-xs font-bold text-slate-900 dark:text-zinc-100 truncate">
+                                  {pl.title}
+                                </p>
+                                <p className="text-[11px] text-slate-400 font-mono">
+                                  {pl.ownTrackIds.length + pl.socialTrackIds.length} sons
+                                </p>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </section>
+                    )}
+                  </>
+                ) : (
+                  <>
                 {/* Popular Public Tracks (Spotify-style numbered list) */}
                 <section className="space-y-3">
                   <div className="flex items-center justify-between">
@@ -1916,6 +2027,8 @@ export function SocialHubView({
                       ))}
                     </div>
                   </section>
+                )}
+                  </>
                 )}
               </>
             );

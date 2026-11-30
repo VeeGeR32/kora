@@ -14,7 +14,6 @@ import {
   Download,
   FolderOpen,
   GitBranch,
-  Globe,
   GripVertical,
   Link2,
   ListChecks,
@@ -43,7 +42,6 @@ import { CheckCircle } from '../ui/CheckCircle';
 import { PROJECT_GRADIENTS } from './MiniAudioPlayer';
 import { formatBytes } from '../../lib/mediaDb';
 import { ShareOptionsModal } from './ShareOptionsModal';
-import { postSocialAction } from '../../lib/socialApi';
 import { triggerHapticTick } from '../../lib/haptics';
 import {
   countLyricsFixTags,
@@ -61,6 +59,7 @@ import { QuickNotesPanel } from './QuickNotesPanel';
 
 interface ProjectAlbumModalProps {
   projectId: string | null;
+  skipAutoScrollTop?: boolean;
   onClose: () => void;
   onOpenProject?: (projectId: string) => void;
   onOpenProfile?: () => void;
@@ -118,6 +117,7 @@ function fmtReleaseShort(iso?: string): string {
 
 export function ProjectAlbumModal({
   projectId,
+  skipAutoScrollTop = false,
   onClose,
   onOpenProject,
   onOpenProfile,
@@ -184,7 +184,6 @@ export function ProjectAlbumModal({
   const [openTrackMenuId, setOpenTrackMenuId] = useState<string | null>(null);
   const [renamingTrackId, setRenamingTrackId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
-  const [sharing, setSharing] = useState(false);
   const [shareModalOpen, setShareModalOpen] = useState(false);
 
   // Press-and-hold fluid drag-and-drop reorder state
@@ -205,7 +204,7 @@ export function ProjectAlbumModal({
   } | null>(null);
 
   useEffect(() => {
-    if (!project) return;
+    if (!project || skipAutoScrollTop) return;
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   }, [project?.id]);
 
@@ -649,10 +648,11 @@ export function ProjectAlbumModal({
                 <button
                   type="button"
                   onClick={onClose}
+                  title="Retour"
                   aria-label="Retour"
-                  className="h-9 px-3 rounded-full bg-slate-100 dark:bg-zinc-900 text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1 text-xs font-semibold hover:bg-slate-200/80 dark:hover:bg-zinc-800 transition cursor-pointer shrink-0"
+                  className="h-9 w-9 rounded-full bg-slate-100 dark:bg-zinc-900 text-slate-800 dark:text-zinc-100 inline-flex items-center justify-center hover:bg-slate-200/80 dark:hover:bg-zinc-800 transition cursor-pointer shrink-0"
                 >
-                  <ChevronLeft size={16} /> Retour
+                  <ChevronLeft size={17} />
                 </button>
                 <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 dark:bg-zinc-900 px-2.5 py-1 font-mono text-[11px] font-semibold text-slate-700 dark:text-zinc-200 truncate">
                   {fmtProjectKindLabel(project.kind)} · {projectTracks.length}{' '}
@@ -840,22 +840,19 @@ export function ProjectAlbumModal({
                   </div>
                 </div>
 
-                {/* Horizontal Action Pills (100% consistent with Song Page & Playlist Page!) */}
+                {/* Horizontal Action Icons (clean icon-only pills consistent with Song Page!) */}
                 <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-1">
                   <button
                     type="button"
                     onClick={handlePlayAlbum}
-                    aria-label="Lire le projet"
-                    className="inline-flex items-center gap-1.5 rounded-full bg-[#8C271E] hover:bg-[#A32E24] text-white px-4 py-2 text-xs font-semibold shadow-xs shadow-[#8C271E]/25 active:scale-95 transition cursor-pointer"
+                    title={isPlayingThisProject ? 'Mettre en pause' : 'Écouter le projet'}
+                    aria-label={isPlayingThisProject ? 'Mettre en pause' : 'Lire le projet'}
+                    className="h-10 w-10 rounded-full bg-[#8C271E] hover:bg-[#A32E24] text-white inline-flex items-center justify-center shadow-xs shadow-[#8C271E]/25 active:scale-95 transition cursor-pointer"
                   >
                     {isPlayingThisProject ? (
-                      <>
-                        <Pause size={13} fill="currentColor" /> Pause
-                      </>
+                      <Pause size={16} fill="currentColor" />
                     ) : (
-                      <>
-                        <Play size={13} fill="currentColor" className="ml-0.5" /> Écouter
-                      </>
+                      <Play size={16} fill="currentColor" className="ml-0.5" />
                     )}
                   </button>
 
@@ -866,13 +863,14 @@ export function ProjectAlbumModal({
                       if (projectTracks.length > 0) void player.playShuffled(projectTracks);
                     }}
                     title="Lecture aléatoire du projet"
-                    className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold transition cursor-pointer disabled:opacity-40 ${
+                    aria-label="Lecture aléatoire du projet"
+                    className={`h-10 w-10 rounded-full inline-flex items-center justify-center transition cursor-pointer disabled:opacity-40 ${
                       player.shuffle && isPlayingThisProject
                         ? 'bg-[#8C271E]/15 text-[#8C271E] dark:text-[#E56B5F]'
                         : 'bg-slate-100 dark:bg-zinc-900 hover:bg-slate-200/80 dark:hover:bg-zinc-800 text-slate-800 dark:text-zinc-100'
                     }`}
                   >
-                    <Shuffle size={13} /> Aléatoire
+                    <Shuffle size={15} />
                   </button>
 
                   {(() => {
@@ -905,125 +903,54 @@ export function ProjectAlbumModal({
                           }
                         }}
                         title={
-                          isAllOffline
-                            ? 'Tout le projet est hors-ligne — cliquer pour libérer le cache'
+                          isAnyDownloading
+                            ? `Téléchargement hors-ligne (${offlineCount}/${eligible.length})…`
+                            : isAllOffline
+                            ? `Tout le projet est hors-ligne${totalOfflineBytes > 0 ? ` (${formatBytes(totalOfflineBytes)})` : ''} — cliquer pour libérer le cache`
+                            : offlineCount > 0
+                            ? `Hors-ligne (${offlineCount}/${eligible.length}) — télécharger le reste`
                             : 'Télécharger tous les sons du projet hors-ligne'
                         }
-                        className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold transition cursor-pointer disabled:opacity-60 ${
+                        aria-label={isAllOffline ? 'Libérer le cache hors-ligne' : 'Télécharger hors-ligne'}
+                        className={`h-10 w-10 rounded-full inline-flex items-center justify-center transition cursor-pointer disabled:opacity-60 ${
                           isAllOffline
                             ? 'bg-emerald-500/14 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 hover:bg-emerald-500/22'
                             : 'bg-slate-100 dark:bg-zinc-900 hover:bg-slate-200/80 dark:hover:bg-zinc-800 text-slate-800 dark:text-zinc-100'
                         }`}
                       >
                         {isAnyDownloading ? (
-                          <Loader2 size={13} className="animate-spin" />
+                          <Loader2 size={15} className="animate-spin" />
                         ) : isAllOffline ? (
-                          <Check size={13} />
+                          <Check size={15} />
                         ) : (
-                          <Download size={13} />
+                          <Download size={15} />
                         )}
-                        <span>
-                          {isAnyDownloading
-                            ? `Téléch. (${offlineCount}/${eligible.length})`
-                            : isAllOffline
-                            ? `Hors-ligne${totalOfflineBytes > 0 ? ` · ${formatBytes(totalOfflineBytes)}` : ''}`
-                            : offlineCount > 0
-                            ? `Hors-ligne (${offlineCount}/${eligible.length})`
-                            : 'Hors-ligne'}
-                        </span>
                       </button>
                     );
                   })()}
 
                   <button
                     type="button"
-                    disabled={sharing}
-                    onClick={async () => {
-                      setSharing(true);
-                      try {
-                        const tracksPayload = projectTracks.map((trk) => {
-                          const grp = allGroups.find((g) => g.allTrackIds.includes(trk.id));
-                          return {
-                            id: trk.id,
-                            title: grp?.baseTitle || trk.manualGroupTitle || trk.title,
-                            artist: trk.artist || artistName,
-                            versionLabel: grp?.latestVersionLabel,
-                            coverGradient: trk.coverGradient || project.coverGradient || 'sunset',
-                            durationSec: trk.durationSec || 155,
-                            bpm: trk.bpm,
-                            mood: trk.mood,
-                          };
-                        });
-                        const res = await postSocialAction(
-                          {
-                            action: 'publish_project',
-                            userName: artistName,
-                            userBio: state.preferences.bio,
-                            project: {
-                              id: project.id,
-                              title: project.title,
-                              kind: project.kind,
-                              description: project.notes || '',
-                              coverUrl: project.coverDataUrl,
-                              coverGradient: project.coverGradient || 'sunset',
-                              releaseDate:
-                                project.targetReleaseDate || new Date().toISOString().slice(0, 10),
-                              tracks: tracksPayload,
-                            },
-                          },
-                          state.preferences.firebaseConfig
-                        );
-                        if (res.ok) {
-                          notify(`Projet « ${project.title} » publié sur Rowav Social & ton Portfolio ✓`);
-                        } else {
-                          notify(res.error || 'Impossible de publier sur Rowav Social');
-                        }
-                      } finally {
-                        setSharing(false);
-                      }
-                    }}
-                    title="Publier ce projet sur la communauté Rowav Social et ton Portfolio Artiste"
-                    className="inline-flex items-center gap-1.5 rounded-full bg-[#8C271E]/12 hover:bg-[#8C271E]/20 text-[#8C271E] dark:text-[#E56B5F] px-3.5 py-2 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
-                  >
-                    <Globe size={13} />
-                    <span>Publier sur Social</span>
-                  </button>
-
-                  <button
-                    type="button"
                     onClick={() => setShareModalOpen(true)}
                     title="Partager ce projet (code d’accès optionnel & retours horodatés)"
-                    className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 dark:bg-zinc-900 hover:bg-slate-200/80 dark:hover:bg-zinc-800 text-slate-800 dark:text-zinc-100 px-3.5 py-2 text-xs font-semibold transition cursor-pointer"
+                    aria-label="Lien public du projet"
+                    className="h-10 w-10 rounded-full bg-slate-100 dark:bg-zinc-900 hover:bg-slate-200/80 dark:hover:bg-zinc-800 text-slate-800 dark:text-zinc-100 inline-flex items-center justify-center transition cursor-pointer"
                   >
-                    <Link2 size={13} />
-                    <span>Lien public</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const newId = duplicateMusicProject(project.id);
-                      if (newId) onOpenProject?.(newId);
-                    }}
-                    title="Dupliquer ce projet (tracklist, packs, TODO & pense-bête)"
-                    className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 dark:bg-zinc-900 hover:bg-slate-200/80 dark:hover:bg-zinc-800 text-slate-800 dark:text-zinc-100 px-3.5 py-2 text-xs font-semibold transition cursor-pointer"
-                  >
-                    <Copy size={13} />
-                    <span>Dupliquer</span>
+                    <Link2 size={15} />
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setShowEditMeta((v) => !v)}
-                    title="Modifier pochette, format & statut du projet"
-                    className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold transition cursor-pointer ${
+                    title="Options du projet (pochette, format, statut, dupliquer, supprimer)"
+                    aria-label="Options du projet"
+                    className={`h-10 w-10 rounded-full inline-flex items-center justify-center transition cursor-pointer ${
                       showEditMeta
                         ? 'bg-[#8C271E] text-white'
                         : 'bg-slate-100 dark:bg-zinc-900 hover:bg-slate-200/80 dark:hover:bg-zinc-800 text-slate-800 dark:text-zinc-100'
                     }`}
                   >
-                    <SlidersHorizontal size={13} />
-                    <span>Options</span>
+                    <SlidersHorizontal size={15} />
                   </button>
                 </div>
               </div>
@@ -1142,7 +1069,7 @@ export function ProjectAlbumModal({
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2 pt-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                     <div className="flex items-center gap-2">
                       <span className="text-[11px] font-medium text-slate-400 dark:text-zinc-500">
                         Date de sortie :
@@ -1158,13 +1085,27 @@ export function ProjectAlbumModal({
                         className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-2.5 py-1.5 font-mono text-[11px]"
                       />
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeleteOpen(true)}
-                      className="inline-flex items-center gap-1 rounded-xl bg-rose-500/10 hover:bg-rose-500/15 text-rose-600 dark:text-rose-400 px-3 py-1.5 text-xs font-semibold transition cursor-pointer"
-                    >
-                      <Trash2 size={12} /> Supprimer…
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const newId = duplicateMusicProject(project.id);
+                          setShowEditMeta(false);
+                          if (newId) onOpenProject?.(newId);
+                        }}
+                        title="Dupliquer ce projet (tracklist, packs, TODO & pense-bête)"
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-slate-200/80 dark:bg-zinc-800 hover:bg-slate-300/80 dark:hover:bg-zinc-700 text-slate-800 dark:text-zinc-100 px-3 py-1.5 text-xs font-semibold transition cursor-pointer"
+                      >
+                        <Copy size={12} /> Dupliquer
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteOpen(true)}
+                        className="inline-flex items-center gap-1 rounded-xl bg-rose-500/10 hover:bg-rose-500/15 text-rose-600 dark:text-rose-400 px-3 py-1.5 text-xs font-semibold transition cursor-pointer"
+                      >
+                        <Trash2 size={12} /> Supprimer…
+                      </button>
+                    </div>
                   </div>
                 </motion.div>
               )}

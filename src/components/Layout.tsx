@@ -15,7 +15,6 @@ import {
   Settings,
   Sun,
   Undo2,
-  Users,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useAudioPlayer } from '../context/AudioPlayerContext';
@@ -44,7 +43,6 @@ const NAV_ITEMS: {
   { id: 'library', label: 'Sons', mobileLabel: 'Sons', shortcut: '2', icon: ListMusic },
   { id: 'projects', label: 'Projets', mobileLabel: 'Projets', shortcut: '3', icon: Disc3 },
   { id: 'lyrics', label: 'Textes', mobileLabel: 'Textes', shortcut: '4', icon: FileText },
-  { id: 'social', label: 'Social', mobileLabel: 'Social', shortcut: '5', icon: Users },
 ];
 
 export function Layout({ activePage, onPageChange, children }: LayoutProps) {
@@ -341,7 +339,7 @@ export function Layout({ activePage, onPageChange, children }: LayoutProps) {
             </button>
             <button
               type="button"
-              onClick={() => onPageChange(activePage === 'docs' ? 'dashboard' : 'docs')}
+              onClick={() => onPageChange('docs')}
               title="Guide & Documentation"
               aria-label="Guide & Documentation"
               className={`inline-flex items-center justify-center gap-1 rounded-xl ${
@@ -400,7 +398,7 @@ export function Layout({ activePage, onPageChange, children }: LayoutProps) {
             </button>
             <button
               type="button"
-              onClick={() => onPageChange(activePage === 'docs' ? 'dashboard' : 'docs')}
+              onClick={() => onPageChange('docs')}
               aria-label="Guide & Documentation"
               title="Guide & Documentation"
               className={`rounded-xl p-2 transition ${
@@ -421,7 +419,7 @@ export function Layout({ activePage, onPageChange, children }: LayoutProps) {
             </button>
             <button
               type="button"
-              onClick={() => onPageChange(activePage === 'settings' ? 'dashboard' : 'settings')}
+              onClick={() => onPageChange('settings')}
               aria-label="Paramètres"
               title="Paramètres"
               className={`rounded-xl p-2 transition ${
@@ -434,7 +432,7 @@ export function Layout({ activePage, onPageChange, children }: LayoutProps) {
             </button>
             <button
               type="button"
-              onClick={() => onPageChange(activePage === 'profile' ? 'dashboard' : 'profile')}
+              onClick={() => onPageChange('profile')}
               aria-label="Mon Profil"
               title="Mon Profil"
               className={`rounded-full p-0.5 transition ${
