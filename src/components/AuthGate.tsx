@@ -70,7 +70,7 @@ export function AuthGate() {
         <div className="flex flex-col items-center text-center space-y-2.5">
           <KoraLogo size={46} />
           <div>
-            <h1 className="text-lg font-bold tracking-tight">Rowav Studio</h1>
+            <h1 className="text-lg font-bold tracking-tight">Rodwav Studio</h1>
             <p className="text-xs text-slate-400 dark:text-zinc-500 mt-0.5">
               Sons · Projets · Textes — connecté à ton Google Drive
             </p>

@@ -405,7 +405,7 @@ export function StudioGlobalContextMenu({
               <div className="flex items-center gap-2">
                 <span className="h-2 w-2 rounded-full bg-[#8C271E]" />
                 <span className="font-semibold text-slate-900 dark:text-zinc-100">
-                  Rowav Studio
+                  Rodwav Studio
                 </span>
               </div>
               <span className="font-mono text-[10px] text-slate-400">

@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "Rowav",
-  "short_name": "Rowav",
-  "description": "Rowav Music Studio : bibliothèque Google Drive, projets, packs, textes et communauté.",
+  "name": "Rodwav",
+  "short_name": "Rodwav",
+  "description": "Rodwav Music Studio : bibliothèque Google Drive, projets, packs et textes.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

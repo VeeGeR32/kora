@@ -1418,8 +1418,8 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
         currentTrack.cloudCoverUrl ||
         `${window.location.origin}/icon-512.png`;
       const metaTitle = currentTrack.manualGroupTitle || currentTrack.title;
-      const metaArtist = state.preferences.name || currentTrack.artist || 'Rowav';
-      const metaAlbum = linkedProj?.title || 'Rowav Studio';
+      const metaArtist = state.preferences.name || currentTrack.artist || 'Rodwav';
+      const metaAlbum = linkedProj?.title || 'Rodwav Studio';
 
       const applyArtworkMeta = (srcUrl: string) => {
         const mime = srcUrl.startsWith('data:image/jpeg')

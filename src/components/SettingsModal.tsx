@@ -97,7 +97,7 @@ export function SettingsPage({ onOpenProfile }: SettingsPageProps) {
             Sources Google Drive
           </p>
           <p className="text-[11px] text-slate-400 mt-0.5">
-            Gère les dossiers synchronisés avec ta bibliothèque Rowav.
+            Gère les dossiers synchronisés avec ta bibliothèque Rodwav.
           </p>
         </div>
         <DriveSourcesManager />

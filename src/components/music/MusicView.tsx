@@ -1158,7 +1158,7 @@ export function MusicView({
         <section className="tempo-card rounded-2xl p-5 space-y-3">
           <div>
             <h2 className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
-              Bienvenue sur Rowav Studio
+              Bienvenue sur Rodwav Studio
             </h2>
             <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
               Connecte un ou plusieurs dossiers Google Drive pour synchroniser tous tes MP3, versions et projets en quelques secondes.

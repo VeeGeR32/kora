@@ -10,7 +10,7 @@ const TAB_DEVICE_ID_KEY = 'rowav_connect_tab_device_id_v1';
 
 function detectDeviceMeta(): { name: string; type: DeviceKind } {
   if (typeof navigator === 'undefined') {
-    return { name: 'Appareil Rowav', type: 'desktop' };
+    return { name: 'Appareil Rodwav', type: 'desktop' };
   }
   const ua = navigator.userAgent || '';
   const platform =

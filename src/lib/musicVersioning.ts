@@ -994,7 +994,7 @@ export function reconcileProjectTrackVersions(
 }
 
 export const COVER_GRADIENTS: Array<{ id: string; label: string; from: string; to: string }> = [
-  { id: 'sunset', label: 'Rowav Crimson', from: '#8C271E', to: '#4A120D' },
+  { id: 'sunset', label: 'Rodwav Crimson', from: '#8C271E', to: '#4A120D' },
   { id: 'violet', label: 'Studio Dark', from: '#27272A', to: '#09090B' },
   { id: 'ocean', label: 'Ocean Slate', from: '#334155', to: '#0F172A' },
   { id: 'emerald', label: 'Emerald Mix', from: '#059669', to: '#064E3B' },

@@ -70,7 +70,7 @@ export async function fetchOwnerShareMeta(options: {
 }): Promise<OwnerShareMeta> {
   const idToken = await getCurrentFirebaseIdToken(options.firebaseConfig);
   if (!idToken) {
-    throw new Error('Connecte-toi à Rowav pour gérer le partage.');
+    throw new Error('Connecte-toi à Rodwav pour gérer le partage.');
   }
 
   const res = await fetch('/api/share', {
@@ -117,7 +117,7 @@ export async function createPublicShareLink(options: {
 }): Promise<string> {
   const idToken = await getCurrentFirebaseIdToken(options.firebaseConfig);
   if (!idToken) {
-    throw new Error('Connecte-toi à Rowav pour générer un lien de partage.');
+    throw new Error('Connecte-toi à Rodwav pour générer un lien de partage.');
   }
 
   const res = await fetch('/api/share', {
@@ -168,7 +168,7 @@ export async function shareOrCopyPublicLink(options: {
     copied = false;
   }
 
-  // On mobile devices supporting Web Share API, also open the native iOS/Android share sheet
+  // On mobile devices supporting Web Share API, share ONLY the clean URL (no extra promotional text!)
   const isTouchDevice =
     typeof window !== 'undefined' &&
     ('ontouchstart' in window || navigator.maxTouchPoints > 0) &&
@@ -176,11 +176,7 @@ export async function shareOrCopyPublicLink(options: {
 
   if (isTouchDevice) {
     try {
-      await navigator.share({
-        title: options.title,
-        text: `Écoute « ${options.title} »`,
-        url,
-      });
+      await navigator.share({ url });
       return { url, method: 'native' };
     } catch {
       // User cancelled share sheet; clipboard copy still succeeded

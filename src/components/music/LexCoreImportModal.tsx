@@ -281,7 +281,7 @@ export function LexCoreImportModal({ open, onClose, onImported }: LexCoreImportM
                   onClick={handleConfirmImport}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-[#8C271E] text-white shadow-xs shadow-[#8C271E]/25 hover:opacity-90 px-4 py-2 text-xs font-semibold disabled:opacity-40 cursor-pointer"
                 >
-                  <Upload size={13} /> Importer dans Rowav
+                  <Upload size={13} /> Importer dans Rodwav
                 </button>
               </div>
             </div>

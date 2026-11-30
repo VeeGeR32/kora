@@ -761,7 +761,7 @@ export function CreatePlaylistModal({ open, onClose, onCreated }: CreatePlaylist
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const newId = createPlaylist({
-      title: title.trim() || 'Ma Playlist Rowav',
+      title: title.trim() || 'Ma Playlist Rodwav',
       description: description.trim() || undefined,
       coverGradient,
       ownTrackIds: selectedOwnIds,

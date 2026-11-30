@@ -40,7 +40,7 @@ import { computeFourBarGrid } from '../../lib/audioAnalyzer';
 import type { MusicTrack } from '../../types';
 
 export const PROJECT_GRADIENTS: { id: string; label: string; css: string }[] = [
-  { id: 'pink', label: 'Rowav Crimson', css: 'from-[#B83529] via-[#8C271E] to-[#4A120D]' },
+  { id: 'pink', label: 'Rodwav Crimson', css: 'from-[#B83529] via-[#8C271E] to-[#4A120D]' },
   { id: 'violet', label: 'Carbon Slate', css: 'from-zinc-500 via-zinc-700 to-zinc-900' },
   { id: 'emerald', label: 'Emerald Studio', css: 'from-emerald-500 via-teal-700 to-zinc-900' },
   { id: 'amber', label: 'Warm Bronze', css: 'from-amber-400 via-orange-600 to-stone-900' },

@@ -103,7 +103,7 @@ export function SocialHubView({
     state.preferences.name?.trim() ||
     cloudUser?.displayName?.trim() ||
     cloudUser?.email?.split('@')[0] ||
-    'Artiste Rowav';
+    'Artiste Rodwav';
 
   const [mode, setMode] = useState<SocialViewMode>(initialMode);
   const [viewingArtistUid, setViewingArtistUid] = useState<string | null>(initialArtistUid);
@@ -135,7 +135,7 @@ export function SocialHubView({
   const [editingProfile, setEditingProfile] = useState(false);
   const [editName, setEditName] = useState(myName);
   const [editBio, setEditBio] = useState(
-    state.preferences.bio || 'Producteur & Artiste sur Rowav Music Studio.'
+    state.preferences.bio || 'Producteur & Artiste sur Rodwav Music Studio.'
   );
   const [editLocation, setEditLocation] = useState('Paris, FR');
   const [editGenres, setEditGenres] = useState('Rap FR, Cloud, Melodic');
@@ -224,7 +224,7 @@ export function SocialHubView({
       uid: myUid,
       name: myName,
       handle: `@${myName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'artiste'}`,
-      bio: state.preferences.bio || 'Producteur & Artiste sur Rowav Music Studio.',
+      bio: state.preferences.bio || 'Producteur & Artiste sur Rodwav Music Studio.',
       avatarUrl: effectiveMyAvatar,
       coverGradient: 'sunset',
       location: 'Paris, FR',
@@ -246,9 +246,9 @@ export function SocialHubView({
     return (
       profiles.find((p) => p.uid === targetUid) || {
         uid: targetUid,
-        name: 'Artiste Rowav',
+        name: 'Artiste Rodwav',
         handle: '@artiste',
-        bio: 'Artiste Rowav Studio',
+        bio: 'Artiste Rodwav Studio',
         coverGradient: 'sunset',
         followersCount: 0,
         followingCount: 0,
@@ -2516,7 +2516,7 @@ export function SocialHubView({
                     Changer la photo de profil
                   </button>
                   <p className="text-[11px] text-slate-400">
-                    Mise à jour instantanée partout dans Rowav
+                    Mise à jour instantanée partout dans Rodwav
                   </p>
                 </div>
               </div>

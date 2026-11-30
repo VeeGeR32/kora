@@ -9,7 +9,7 @@ export function KoraLogo({ size = 32 }: { size?: number }) {
         background: 'linear-gradient(135deg, #180d0d 0%, #0d0909 50%, #070505 100%)',
       }}
       className="flex items-center justify-center shadow-sm shadow-[#8C271E]/25 border border-[#8C271E]/35 shrink-0 select-none overflow-hidden"
-      aria-label="Rowav"
+      aria-label="Rodwav"
     >
       <svg viewBox="0 0 1024 1024" width={size} height={size} fill="none">
         <defs>

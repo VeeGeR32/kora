@@ -139,7 +139,7 @@ export function Layout({ activePage, onPageChange, children }: LayoutProps) {
               type="button"
               onClick={() => onPageChange('dashboard')}
               className="flex items-center gap-2.5 cursor-pointer min-w-0"
-              title="Rowav Music Studio"
+              title="Rodwav Music Studio"
             >
               <KoraLogo size={32} />
               <AnimatePresence initial={false}>
@@ -153,7 +153,7 @@ export function Layout({ activePage, onPageChange, children }: LayoutProps) {
                     className="leading-tight text-left truncate"
                   >
                     <p className="text-sm font-bold tracking-tight text-slate-900 dark:text-zinc-50">
-                      Rowav
+                      Rodwav
                     </p>
                     <p className="text-[10px] font-medium text-[#8C271E] dark:text-[#E56B5F]">
                       Music Studio
@@ -377,13 +377,26 @@ export function Layout({ activePage, onPageChange, children }: LayoutProps) {
         <div className="h-12 px-4 flex items-center justify-between">
           <button
             type="button"
-            onClick={() => onPageChange('dashboard')}
-            className="flex items-center gap-2 cursor-pointer"
+            onClick={() => onPageChange('profile')}
+            aria-label="Mon Profil"
+            title="Mon Profil"
+            className={`rounded-full p-0.5 transition cursor-pointer ${
+              activePage === 'profile' ? 'ring-2 ring-[#8C271E]' : ''
+            }`}
           >
-            <KoraLogo size={26} />
-            <span className="text-sm font-bold tracking-tight text-slate-900 dark:text-zinc-50">
-              Rowav
-            </span>
+            {state.preferences.avatarUrl || cloudUser?.photoURL ? (
+              <img
+                src={state.preferences.avatarUrl || cloudUser?.photoURL || ''}
+                alt="Profil"
+                className="h-8 w-8 rounded-full object-cover border border-slate-200 dark:border-zinc-700"
+              />
+            ) : (
+              <span className="h-8 w-8 rounded-full bg-[#8C271E] text-white text-[11px] font-bold flex items-center justify-center">
+                {(state.preferences.name || cloudUser?.displayName || cloudUser?.email || 'R')
+                  .slice(0, 2)
+                  .toUpperCase()}
+              </span>
+            )}
           </button>
 
           <div className="flex items-center gap-1">
@@ -429,31 +442,6 @@ export function Layout({ activePage, onPageChange, children }: LayoutProps) {
               }`}
             >
               <Settings size={16} />
-            </button>
-            <button
-              type="button"
-              onClick={() => onPageChange('profile')}
-              aria-label="Mon Profil"
-              title="Mon Profil"
-              className={`rounded-full p-0.5 transition ${
-                activePage === 'profile'
-                  ? 'ring-2 ring-[#8C271E]'
-                  : ''
-              }`}
-            >
-              {state.preferences.avatarUrl || cloudUser?.photoURL ? (
-                <img
-                  src={state.preferences.avatarUrl || cloudUser?.photoURL || ''}
-                  alt="Profil"
-                  className="h-7 w-7 rounded-full object-cover border border-slate-200 dark:border-zinc-700"
-                />
-              ) : (
-                <span className="h-7 w-7 rounded-full bg-[#8C271E] text-white text-[10px] font-bold flex items-center justify-center">
-                  {(state.preferences.name || cloudUser?.displayName || cloudUser?.email || 'R')
-                    .slice(0, 2)
-                    .toUpperCase()}
-                </span>
-              )}
             </button>
           </div>
         </div>

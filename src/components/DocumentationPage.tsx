@@ -70,7 +70,7 @@ export function DocumentationPage({
         <div>
           <div className="inline-flex items-center gap-1.5 rounded-full bg-[#8C271E]/12 text-[#8C271E] dark:text-[#E56B5F] px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider mb-2">
             <BookOpen size={11} />
-            <span>Documentation Rowav</span>
+            <span>Documentation Rodwav</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-zinc-50">
             Guide d’utilisation
@@ -164,7 +164,7 @@ export function DocumentationPage({
                 >
                   Google Drive <ExternalLink size={10} />
                 </a>
-                , fais clic droit sur ton dossier de sons → <strong>Partager</strong> → ajoute l’email Rowav ci-dessous en <strong>Lecteur</strong> (ou active le lien partagé).
+                , fais clic droit sur ton dossier de sons → <strong>Partager</strong> → ajoute l’email Rodwav ci-dessous en <strong>Lecteur</strong> (ou active le lien partagé).
               </p>
             </div>
 
@@ -173,7 +173,7 @@ export function DocumentationPage({
                 2
               </span>
               <p className="font-semibold text-slate-900 dark:text-zinc-100">
-                Coller le lien dans Rowav
+                Coller le lien dans Rodwav
               </p>
               <p className="text-slate-500 dark:text-zinc-400 leading-relaxed">
                 Clique sur <strong>Drives</strong>, colle l’URL de ton dossier et lance <strong>Synchroniser</strong>. Tu peux connecter plusieurs dossiers Drive à la fois.
@@ -196,7 +196,7 @@ export function DocumentationPage({
           <div className="rounded-2xl border border-slate-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <div className="min-w-0">
               <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                Email de lecture Google Drive Rowav
+                Email de lecture Google Drive Rodwav
               </p>
               <code className="block font-mono text-xs text-slate-800 dark:text-zinc-200 truncate select-all mt-0.5">
                 {serviceAccountEmail || 'Chargement…'}
@@ -384,7 +384,7 @@ export function DocumentationPage({
                 Analyse BPM, Tonalité & blocs de 4 mesures
               </p>
               <p className="text-slate-500 dark:text-zinc-400 leading-relaxed">
-                Dès qu’un son est associé à un texte, Rowav détecte automatiquement le <strong>BPM</strong>, la <strong>tonalité</strong> et découpe la page en bandes de 4 mesures (<code className="font-mono">M1–4</code>, <code className="font-mono">M5–8</code>…). Clique sur une mesure pour lancer l’audio pile à cet endroit, et active <strong>Suivre</strong> pour défiler automatiquement au rythme du morceau.
+                Dès qu’un son est associé à un texte, Rodwav détecte automatiquement le <strong>BPM</strong>, la <strong>tonalité</strong> et découpe la page en bandes de 4 mesures (<code className="font-mono">M1–4</code>, <code className="font-mono">M5–8</code>…). Clique sur une mesure pour lancer l’audio pile à cet endroit, et active <strong>Suivre</strong> pour défiler automatiquement au rythme du morceau.
               </p>
             </div>
 
@@ -401,7 +401,7 @@ export function DocumentationPage({
         </section>
       )}
 
-      {/* ================= 5. LECTEUR & ROWAV CONNECT ================= */}
+      {/* ================= 5. LECTEUR & RODWAV CONNECT ================= */}
       {show('player') && (
         <section className="tempo-card rounded-3xl p-5 sm:p-6 space-y-4">
           <div className="flex items-center gap-3">
@@ -410,7 +410,7 @@ export function DocumentationPage({
             </div>
             <div>
               <h2 className="text-base font-bold text-slate-900 dark:text-zinc-50">
-                5. Lecteur audio, paroles live & Rowav Connect
+                5. Lecteur audio, paroles live & Rodwav Connect
               </h2>
               <p className="text-xs text-slate-400">
                 Écoute fluide façon Spotify, paroles intégrées et télécommande instantanée entre tes onglets et appareils.
@@ -422,7 +422,7 @@ export function DocumentationPage({
             <div className="rounded-2xl border border-slate-200/80 dark:border-zinc-800 p-4 space-y-1.5">
               <p className="font-semibold text-slate-900 dark:text-zinc-100 flex items-center gap-1.5">
                 <Smartphone size={13} className="text-emerald-500" />
-                Rowav Connect (multi-onglets & PC ↔ iPhone)
+                Rodwav Connect (multi-onglets & PC ↔ iPhone)
               </p>
               <p className="text-slate-500 dark:text-zinc-400 leading-relaxed">
                 Lance un son sur ton PC et mets pause, change de titre ou transfère le son sur ton iPhone (ou un autre onglet) instantanément. Tes onglets ouverts et ton scroll restent <strong>indépendants sur chaque appareil</strong>.
