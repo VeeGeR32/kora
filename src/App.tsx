@@ -40,6 +40,7 @@ function KoraMusicApp() {
   );
   const [homeFilter, setHomeFilter] = useState<HomeFilter>('all');
   const [driveManagerNonce, setDriveManagerNonce] = useState(0);
+  const [hasActiveSubPage, setHasActiveSubPage] = useState(false);
   const [tabResetRequest, setTabResetRequest] = useState<{
     page: AppPage;
     nonce: number;
@@ -202,6 +203,7 @@ function KoraMusicApp() {
       onPageChange={setActivePage}
       homeFilter={homeFilter}
       onHomeFilterChange={handleHomeFilterChange}
+      hideMobileHeader={activePage !== 'dashboard' || hasActiveSubPage}
       onOpenDriveManager={() => setDriveManagerNonce((n) => n + 1)}
     >
       <MusicView
@@ -209,6 +211,7 @@ function KoraMusicApp() {
         homeFilter={homeFilter}
         onHomeFilterChange={handleHomeFilterChange}
         driveManagerNonce={driveManagerNonce}
+        onHasActiveSubPageChange={setHasActiveSubPage}
         isSettingsOpen={activePage === 'settings'}
         onOpenSettings={() => setActivePage('settings')}
         isDocsOpen={activePage === 'docs'}

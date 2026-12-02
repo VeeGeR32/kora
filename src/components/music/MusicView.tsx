@@ -3,14 +3,13 @@ import {
   Archive,
   ArrowDownAZ,
   Calendar,
+  ChevronLeft,
   GitBranch,
-  HardDrive,
   Layers,
   ListChecks,
   Pause,
   Play,
   Plus,
-  RefreshCw,
   Search,
   Shuffle,
   Star,
@@ -98,6 +97,7 @@ interface MusicViewProps {
   homeFilter?: HomeFilter;
   onHomeFilterChange?: (next: HomeFilter) => void;
   driveManagerNonce?: number;
+  onHasActiveSubPageChange?: (hasSub: boolean) => void;
   tabResetRequest?: { page: NavTabKey; nonce: number } | null;
   isSettingsOpen?: boolean;
   onOpenSettings?: () => void;
@@ -113,6 +113,7 @@ export function MusicView({
   homeFilter = 'all',
   onHomeFilterChange,
   driveManagerNonce = 0,
+  onHasActiveSubPageChange,
   tabResetRequest = null,
   isSettingsOpen = false,
   onOpenSettings,
@@ -832,7 +833,7 @@ export function MusicView({
                       }}
                       className="group cursor-pointer space-y-2.5"
                     >
-                      <div className="relative aspect-square w-full rounded-[26px] overflow-hidden shadow-md border border-slate-200/70 dark:border-zinc-800/80 transition group-hover:scale-[1.015] group-active:scale-[0.985]">
+                      <div className="relative aspect-square w-full rounded-lg overflow-hidden shadow-md border border-slate-200/70 dark:border-zinc-800/80 transition group-hover:scale-[1.015] group-active:scale-[0.985]">
                         <ProjectCoverArtwork
                           title={proj.title}
                           projectCoverUrl={proj.coverDataUrl}
@@ -859,7 +860,7 @@ export function MusicView({
                             }
                           }}
                           aria-label={`Lire ${proj.title}`}
-                          className="absolute bottom-2.5 right-2.5 h-10 w-10 rounded-2xl bg-[#8C271E]/90 hover:bg-[#8C271E] text-white flex items-center justify-center hover:scale-105 active:scale-95 transition shadow-lg backdrop-blur-xs cursor-pointer"
+                          className="absolute bottom-2.5 right-2.5 h-10 w-10 rounded-full bg-[#8C271E]/90 hover:bg-[#8C271E] text-white flex items-center justify-center hover:scale-105 active:scale-95 transition shadow-lg backdrop-blur-xs cursor-pointer"
                         >
                           {isPlayingProj ? (
                             <Pause size={16} fill="currentColor" />
@@ -909,7 +910,7 @@ export function MusicView({
                       onClick={() => setOpenPlaylistId(pl.id)}
                       className="group cursor-pointer space-y-2.5"
                     >
-                      <div className="relative aspect-square w-full rounded-[26px] overflow-hidden shadow-md border border-slate-200/70 dark:border-zinc-800/80 transition group-hover:scale-[1.015] group-active:scale-[0.985]">
+                      <div className="relative aspect-square w-full rounded-lg overflow-hidden shadow-md border border-slate-200/70 dark:border-zinc-800/80 transition group-hover:scale-[1.015] group-active:scale-[0.985]">
                         <ProjectCoverArtwork
                           title={pl.title}
                           projectCoverUrl={pl.coverDataUrl}
@@ -936,7 +937,7 @@ export function MusicView({
                             }
                           }}
                           aria-label={`Lire ${pl.title}`}
-                          className="absolute bottom-2.5 right-2.5 h-10 w-10 rounded-2xl bg-[#8C271E]/90 hover:bg-[#8C271E] text-white flex items-center justify-center hover:scale-105 active:scale-95 transition shadow-lg backdrop-blur-xs cursor-pointer"
+                          className="absolute bottom-2.5 right-2.5 h-10 w-10 rounded-full bg-[#8C271E]/90 hover:bg-[#8C271E] text-white flex items-center justify-center hover:scale-105 active:scale-95 transition shadow-lg backdrop-blur-xs cursor-pointer"
                         >
                           {isPlayingPl ? (
                             <Pause size={16} fill="currentColor" />
@@ -963,89 +964,63 @@ export function MusicView({
     );
   };
 
+  const [lyricsDocOpen, setLyricsDocOpen] = useState(false);
+  const [closeLyricsDocNonce, setCloseLyricsDocNonce] = useState(0);
+
   const hasActiveSubPage = Boolean(
     isSettingsOpen || isDocsOpen || showNewProj || detailGroup || openProjectId || openPlaylistId
   );
 
-  const headerTitle = isSettingsOpen
-    ? 'Paramètres'
-    : isDocsOpen
-      ? 'Guide & Documentation'
-      : showNewProj
-        ? 'Nouveau projet'
-        : openPlaylistId
-          ? 'Playlist'
-          : openProjectId
-            ? 'Projets'
-            : detailGroup
-              ? 'Sons'
-              : (
-                  {
-                    dashboard: 'Accueil',
-                    library: 'Sons',
-                    projects: 'Projets',
-                    lyrics: 'Textes',
-                    profile: 'Mon Profil',
-                  } as Record<MusicSubTab, string>
-                )[subTab];
+  useEffect(() => {
+    onHasActiveSubPageChange?.(hasActiveSubPage);
+  }, [hasActiveSubPage, onHasActiveSubPageChange]);
+
+  const canGoBack = hasActiveSubPage || subTab !== 'dashboard';
+
+  const handleFixedBack = () => {
+    if (isSettingsOpen || isDocsOpen) {
+      onSubTabChange('dashboard');
+      return;
+    }
+    if (showNewProj) {
+      setShowNewProj(false);
+      return;
+    }
+    if (detailGroup) {
+      setDetailTarget(null);
+      return;
+    }
+    if (openProjectId) {
+      setOpenProjectId(null);
+      return;
+    }
+    if (openPlaylistId) {
+      setOpenPlaylistId(null);
+      return;
+    }
+    if (subTab === 'lyrics' && lyricsDocOpen) {
+      setCloseLyricsDocNonce((n) => n + 1);
+      return;
+    }
+    if (subTab !== 'dashboard') {
+      onSubTabChange('dashboard');
+    }
+  };
 
   return (
     <div className="space-y-5 pb-14">
-      {/* Persistent Top Section Header + Compact Drive Sync (hidden on mobile Accueil so Spotify 2×4 grid sits directly under the filter header!) */}
-      <div
-        className={`${
-          subTab === 'dashboard' && !hasActiveSubPage ? 'hidden md:flex' : 'flex'
-        } items-center justify-between gap-3 pb-1 border-b border-[#8C271E]/15 dark:border-[#8C271E]/25`}
-      >
-        <div className="flex items-center gap-2.5 min-w-0">
-          <span
-            aria-hidden="true"
-            className="h-6 sm:h-7 w-1.5 rounded-full bg-[#8C271E] shrink-0 shadow-xs shadow-[#8C271E]/40"
-          />
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-zinc-50 truncate">
-            {headerTitle}
-          </h1>
-        </div>
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => setPermanentSetupOpen(true)}
-            title="Gérer les dossiers Google Drive connectés"
-            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium transition cursor-pointer ${
-              driveSources.length === 0
-                ? 'bg-[#8C271E] text-white font-semibold hover:bg-[#A32E24] shadow-xs shadow-[#8C271E]/25'
-                : 'border border-[#8C271E]/25 dark:border-[#8C271E]/40 bg-white dark:bg-[#191111] text-slate-700 dark:text-zinc-200 hover:bg-[#8C271E]/8 hover:border-[#8C271E]/55'
-            }`}
-          >
-            <HardDrive size={11} className={driveSources.length > 0 ? 'text-[#8C271E] dark:text-[#E56B5F]' : ''} />
-            <span>
-              {driveSources.length === 0
-                ? 'Connecter un Drive'
-                : `Drives (${driveSources.length})`}
-            </span>
-          </button>
-          <button
-            type="button"
-            disabled={syncingDrive || autoSyncingDrive}
-            onClick={() => void handleSyncAllDrive(true)}
-            title="Synchroniser tous les Google Drives connectés"
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#8C271E]/25 dark:border-[#8C271E]/40 bg-white dark:bg-[#191111] hover:bg-[#8C271E]/8 hover:border-[#8C271E]/55 px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-zinc-200 disabled:opacity-50 transition cursor-pointer"
-          >
-            <RefreshCw
-              size={11}
-              className={
-                syncingDrive || autoSyncingDrive
-                  ? 'animate-spin text-[#8C271E] dark:text-[#E56B5F]'
-                  : 'text-[#8C271E] dark:text-[#E56B5F]'
-              }
-            />
-            <span>{syncingDrive || autoSyncingDrive ? 'Sync…' : 'Sync'}</span>
-            {driveSources.length > 0 && !syncingDrive && !autoSyncingDrive && (
-              <span className="h-1.5 w-1.5 rounded-full bg-[#8C271E]" />
-            )}
-          </button>
-        </div>
-      </div>
+      {/* Single Fixed Top-Left Back Button across all non-home pages & sub-pages */}
+      {canGoBack && (
+        <button
+          type="button"
+          onClick={handleFixedBack}
+          title="Retour"
+          aria-label="Retour"
+          className="fixed top-[calc(env(safe-area-inset-top)+10px)] left-3.5 md:top-4 md:left-[calc(15rem+1.25rem)] [[data-sidebar-collapsed=true]_&]:md:left-[calc(4.5rem+1.25rem)] z-[46] h-9 w-9 rounded-full bg-white/92 dark:bg-[#191313]/92 border border-slate-200/80 dark:border-white/12 text-slate-800 dark:text-zinc-100 shadow-md backdrop-blur-md inline-flex items-center justify-center hover:scale-105 active:scale-95 transition cursor-pointer"
+        >
+          <ChevronLeft size={18} />
+        </button>
+      )}
 
       {/* ================= IN-APP SUB-PAGES (full-width directly under top header!) ================= */}
       <Suspense fallback={<LazyViewFallback />}>
@@ -1499,6 +1474,8 @@ export function MusicView({
               initialDocId={null}
               openRequest={lyricsOpenRequest}
               resetNonce={lyricsResetNonce}
+              closeDocNonce={closeLyricsDocNonce}
+              onActiveDocChange={setLyricsDocOpen}
               backLabel={lyricsReturnContext ? 'Retour' : 'Textes'}
               onOpenDocContextMenu={(e, doc) => {
                 setContextMenu(null);

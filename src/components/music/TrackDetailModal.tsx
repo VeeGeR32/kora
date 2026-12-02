@@ -5,7 +5,6 @@ import {
   Camera,
   Check,
   ChevronDown,
-  ChevronLeft,
   Disc3,
   Download,
   ExternalLink,
@@ -490,21 +489,12 @@ export function TrackDetailModal({
           e.stopPropagation();
           onOpenContextMenu(e, group, track.id, null);
         }}
-        className="w-full tempo-card rounded-3xl text-slate-900 dark:text-zinc-100 overflow-hidden"
+        className="w-full tempo-card rounded-xl text-slate-900 dark:text-zinc-100 overflow-hidden"
       >
         {/* Minimalist In-App Top Bar */}
         <header className="px-4 sm:px-6 py-3.5 border-b border-slate-100 dark:border-zinc-800/80">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
-              <button
-                type="button"
-                onClick={onClose}
-                title="Retour"
-                aria-label="Retour"
-                className="h-9 w-9 rounded-full bg-slate-100 dark:bg-zinc-900 text-slate-800 dark:text-zinc-100 inline-flex items-center justify-center hover:bg-slate-200/80 dark:hover:bg-zinc-800 transition cursor-pointer shrink-0"
-              >
-                <ChevronLeft size={17} />
-              </button>
               <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 dark:bg-zinc-900 px-2.5 py-1 font-mono text-[11px] font-semibold text-slate-700 dark:text-zinc-200 truncate">
                 <GitBranch size={11} className="text-[#8C271E] shrink-0" />
                 {group.hasMultipleVariants && track.variantLabel?.trim()
@@ -556,7 +546,7 @@ export function TrackDetailModal({
             {/* Hero Cover + Title + Play */}
             <div className="flex flex-col sm:flex-row items-center sm:items-start gap-5">
               <div className="relative group shrink-0">
-                <div className="h-40 w-40 sm:h-36 sm:w-36 rounded-[24px] overflow-hidden shadow-xl border border-slate-200/70 dark:border-zinc-800">
+                <div className="h-40 w-40 sm:h-36 sm:w-36 rounded-xl overflow-hidden shadow-xl border border-slate-200/70 dark:border-zinc-800">
                   {coverUrl ? (
                     <img src={coverUrl} alt={group.baseTitle} className="h-full w-full object-cover" />
                   ) : (
@@ -571,7 +561,7 @@ export function TrackDetailModal({
                   type="button"
                   onClick={() => coverInputRef.current?.click()}
                   title="Changer la pochette individuelle du son"
-                  className="absolute inset-0 rounded-[22px] bg-black/45 opacity-0 group-hover:opacity-100 text-white flex flex-col items-center justify-center gap-1 text-[10px] font-semibold transition cursor-pointer"
+                  className="absolute inset-0 rounded-xl bg-black/45 opacity-0 group-hover:opacity-100 text-white flex flex-col items-center justify-center gap-1 text-[10px] font-semibold transition cursor-pointer"
                 >
                   <Camera size={16} />
                   Pochette

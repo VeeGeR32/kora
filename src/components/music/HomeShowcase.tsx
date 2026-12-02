@@ -381,7 +381,7 @@ export function HomeShowcase({
                   }}
                   className="w-[144px] sm:w-[168px] shrink-0 snap-start group cursor-pointer space-y-2"
                 >
-                  <div className="relative aspect-square w-full rounded-2xl overflow-hidden shadow-md border border-slate-200/70 dark:border-white/[0.08] transition group-hover:scale-[1.02] group-active:scale-[0.98]">
+                  <div className="relative aspect-square w-full rounded-lg overflow-hidden shadow-md border border-slate-200/70 dark:border-white/[0.08] transition group-hover:scale-[1.02] group-active:scale-[0.98]">
                     <ProjectCoverArtwork
                       title={proj.title}
                       projectCoverUrl={proj.coverDataUrl}
@@ -434,7 +434,7 @@ export function HomeShowcase({
                   onClick={() => onOpenPlaylist(pl.id)}
                   className="w-[144px] sm:w-[168px] shrink-0 snap-start group cursor-pointer space-y-2"
                 >
-                  <div className="relative aspect-square w-full rounded-2xl overflow-hidden shadow-md border border-slate-200/70 dark:border-white/[0.08] transition group-hover:scale-[1.02] group-active:scale-[0.98]">
+                  <div className="relative aspect-square w-full rounded-lg overflow-hidden shadow-md border border-slate-200/70 dark:border-white/[0.08] transition group-hover:scale-[1.02] group-active:scale-[0.98]">
                     <ProjectCoverArtwork
                       title={pl.title}
                       projectCoverUrl={pl.coverDataUrl}
@@ -509,7 +509,7 @@ export function HomeShowcase({
                 className="w-[144px] sm:w-[168px] shrink-0 snap-start group cursor-pointer space-y-2"
               >
                 <div
-                  className={`relative aspect-square w-full rounded-2xl overflow-hidden shadow-md border transition group-hover:scale-[1.02] group-active:scale-[0.98] ${
+                  className={`relative aspect-square w-full rounded-lg overflow-hidden shadow-md border transition group-hover:scale-[1.02] group-active:scale-[0.98] ${
                     isCur
                       ? 'border-[#8C271E] ring-1 ring-[#8C271E]/50'
                       : 'border-slate-200/70 dark:border-white/[0.08]'
@@ -612,7 +612,7 @@ export function HomeShowcase({
                   }}
                   className="w-[144px] sm:w-[168px] shrink-0 snap-start group cursor-pointer space-y-2"
                 >
-                  <div className="relative aspect-square w-full rounded-2xl overflow-hidden tempo-card p-3 flex flex-col justify-between transition group-hover:scale-[1.02] group-active:scale-[0.98] group-hover:border-[#8C271E]/40">
+                  <div className="relative aspect-square w-full rounded-lg overflow-hidden tempo-card p-3 flex flex-col justify-between transition group-hover:scale-[1.02] group-active:scale-[0.98] group-hover:border-[#8C271E]/40">
                     <div className="flex items-center justify-between gap-1">
                       <span
                         className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9px] font-semibold ${st.badge}`}
@@ -710,7 +710,7 @@ export function HomeShowcase({
                     e.stopPropagation();
                     onOpenProjectContextMenu(e, p);
                   }}
-                  className="h-12 sm:h-14 rounded-xl bg-slate-100/90 dark:bg-white/[0.06] hover:bg-slate-200/80 dark:hover:bg-white/[0.11] border border-slate-200/50 dark:border-white/[0.06] flex items-center gap-2.5 pr-2.5 overflow-hidden text-left transition active:scale-[0.98] cursor-pointer"
+                  className="h-12 sm:h-14 rounded-md bg-slate-100/90 dark:bg-white/[0.06] hover:bg-slate-200/80 dark:hover:bg-white/[0.11] border border-slate-200/50 dark:border-white/[0.06] flex items-center gap-2.5 pr-2.5 overflow-hidden text-left transition active:scale-[0.98] cursor-pointer"
                 >
                   <div className="h-12 w-12 sm:h-14 sm:w-14 shrink-0 overflow-hidden">
                     <ProjectCoverArtwork
@@ -739,7 +739,7 @@ export function HomeShowcase({
                   key={item.id}
                   type="button"
                   onClick={() => onOpenPlaylist(pl.id)}
-                  className="h-12 sm:h-14 rounded-xl bg-slate-100/90 dark:bg-white/[0.06] hover:bg-slate-200/80 dark:hover:bg-white/[0.11] border border-slate-200/50 dark:border-white/[0.06] flex items-center gap-2.5 pr-2.5 overflow-hidden text-left transition active:scale-[0.98] cursor-pointer"
+                  className="h-12 sm:h-14 rounded-md bg-slate-100/90 dark:bg-white/[0.06] hover:bg-slate-200/80 dark:hover:bg-white/[0.11] border border-slate-200/50 dark:border-white/[0.06] flex items-center gap-2.5 pr-2.5 overflow-hidden text-left transition active:scale-[0.98] cursor-pointer"
                 >
                   <div className="h-12 w-12 sm:h-14 sm:w-14 shrink-0 overflow-hidden flex items-center justify-center bg-[#8C271E]/20">
                     {pl.coverDataUrl || item.tracks.length > 0 ? (
@@ -774,7 +774,7 @@ export function HomeShowcase({
                   type="button"
                   onClick={() => onOpenTrack(grp, trk.id)}
                   onContextMenu={(e) => onOpenTrackContextMenu(e, grp, trk.id, null)}
-                  className={`h-12 sm:h-14 rounded-xl border flex items-center gap-2.5 pr-2.5 overflow-hidden text-left transition active:scale-[0.98] cursor-pointer ${
+                  className={`h-12 sm:h-14 rounded-md border flex items-center gap-2.5 pr-2.5 overflow-hidden text-left transition active:scale-[0.98] cursor-pointer ${
                     isCur
                       ? 'bg-[#8C271E]/12 dark:bg-[#8C271E]/22 border-[#8C271E]/40'
                       : 'bg-slate-100/90 dark:bg-white/[0.06] hover:bg-slate-200/80 dark:hover:bg-white/[0.11] border-slate-200/50 dark:border-white/[0.06]'
@@ -809,7 +809,7 @@ export function HomeShowcase({
                   e.stopPropagation();
                   onOpenLyricsContextMenu(e, doc);
                 }}
-                className="h-12 sm:h-14 rounded-xl bg-slate-100/90 dark:bg-white/[0.06] hover:bg-slate-200/80 dark:hover:bg-white/[0.11] border border-slate-200/50 dark:border-white/[0.06] flex items-center gap-2.5 pr-2.5 overflow-hidden text-left transition active:scale-[0.98] cursor-pointer"
+                className="h-12 sm:h-14 rounded-md bg-slate-100/90 dark:bg-white/[0.06] hover:bg-slate-200/80 dark:hover:bg-white/[0.11] border border-slate-200/50 dark:border-white/[0.06] flex items-center gap-2.5 pr-2.5 overflow-hidden text-left transition active:scale-[0.98] cursor-pointer"
               >
                 <div className="h-12 w-12 sm:h-14 sm:w-14 shrink-0 overflow-hidden bg-[#8C271E]/12 dark:bg-[#8C271E]/22 flex items-center justify-center text-[#8C271E] dark:text-[#F08B82]">
                   {item.linkedGroup ? (
@@ -844,9 +844,9 @@ export function HomeShowcase({
                   e.stopPropagation();
                   onOpenProjectContextMenu(e, p);
                 }}
-                className="tempo-card rounded-2xl p-3.5 sm:p-4 flex items-center gap-3.5 sm:gap-4 hover:border-[#8C271E]/40 transition cursor-pointer"
+                className="tempo-card rounded-lg p-3.5 sm:p-4 flex items-center gap-3.5 sm:gap-4 hover:border-[#8C271E]/40 transition cursor-pointer"
               >
-                <div className="h-20 w-20 sm:h-24 sm:w-24 rounded-xl overflow-hidden shadow-md border border-slate-200/70 dark:border-white/10 shrink-0">
+                <div className="h-20 w-20 sm:h-24 sm:w-24 rounded-md overflow-hidden shadow-md border border-slate-200/70 dark:border-white/10 shrink-0">
                   <ProjectCoverArtwork
                     title={p.title}
                     projectCoverUrl={p.coverDataUrl}
@@ -899,9 +899,9 @@ export function HomeShowcase({
               <div
                 onClick={() => onOpenTrack(grp, trk.id)}
                 onContextMenu={(e) => onOpenTrackContextMenu(e, grp, trk.id, null)}
-                className="tempo-card rounded-2xl p-3.5 sm:p-4 flex items-center gap-3.5 sm:gap-4 hover:border-[#8C271E]/40 transition cursor-pointer"
+                className="tempo-card rounded-lg p-3.5 sm:p-4 flex items-center gap-3.5 sm:gap-4 hover:border-[#8C271E]/40 transition cursor-pointer"
               >
-                <div className="h-20 w-20 sm:h-24 sm:w-24 rounded-xl overflow-hidden shadow-md border border-slate-200/70 dark:border-white/10 shrink-0">
+                <div className="h-20 w-20 sm:h-24 sm:w-24 rounded-md overflow-hidden shadow-md border border-slate-200/70 dark:border-white/10 shrink-0">
                   <TrackThumb group={grp} projects={projects} iconSize={24} />
                 </div>
                 <div className="flex-1 min-w-0 space-y-1">
@@ -951,9 +951,9 @@ export function HomeShowcase({
                   e.stopPropagation();
                   onOpenLyricsContextMenu(e, doc);
                 }}
-                className="tempo-card rounded-2xl p-3.5 sm:p-4 flex items-center gap-3.5 sm:gap-4 hover:border-[#8C271E]/40 transition cursor-pointer"
+                className="tempo-card rounded-lg p-3.5 sm:p-4 flex items-center gap-3.5 sm:gap-4 hover:border-[#8C271E]/40 transition cursor-pointer"
               >
-                <div className="h-20 w-20 sm:h-24 sm:w-24 rounded-xl overflow-hidden bg-[#8C271E]/12 dark:bg-[#8C271E]/22 flex items-center justify-center text-[#8C271E] dark:text-[#F08B82] border border-slate-200/70 dark:border-white/10 shrink-0">
+                <div className="h-20 w-20 sm:h-24 sm:w-24 rounded-md overflow-hidden bg-[#8C271E]/12 dark:bg-[#8C271E]/22 flex items-center justify-center text-[#8C271E] dark:text-[#F08B82] border border-slate-200/70 dark:border-white/10 shrink-0">
                   {spotlight.linkedGroup ? (
                     <TrackThumb group={spotlight.linkedGroup} projects={projects} iconSize={24} />
                   ) : (

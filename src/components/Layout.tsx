@@ -36,6 +36,7 @@ interface LayoutProps {
   onPageChange: (page: AppPage) => void;
   homeFilter: HomeFilter;
   onHomeFilterChange: (next: HomeFilter) => void;
+  hideMobileHeader?: boolean;
   onOpenDriveManager?: () => void;
   children: React.ReactNode;
 }
@@ -64,6 +65,7 @@ export function Layout({
   onPageChange,
   homeFilter,
   onHomeFilterChange,
+  hideMobileHeader = false,
   onOpenDriveManager,
   children,
 }: LayoutProps) {
@@ -338,12 +340,55 @@ export function Layout({
           </nav>
         </div>
 
-        {/* Bottom Profile & Settings Controls */}
+        {/* Bottom Profile, Drive & Settings Controls */}
         <div
           className={`space-y-2.5 pt-4 border-t border-slate-100 dark:border-zinc-800/80 overflow-hidden ${
             sidebarCollapsed ? 'px-2.5' : 'px-4'
-          }`}
+          } ${currentTrack ? 'pb-16' : ''}`}
         >
+          {/* Compact Desktop Drive & Sync Row */}
+          <div
+            className={`flex ${
+              sidebarCollapsed ? 'flex-col items-center gap-1' : 'items-center gap-1.5'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => onOpenDriveManager?.()}
+              title="Gérer les dossiers Google Drive connectés"
+              className={`${
+                sidebarCollapsed ? 'h-8 w-8 justify-center' : 'flex-1 px-2.5 py-1.5'
+              } inline-flex items-center gap-1.5 rounded-lg text-[11px] font-medium transition cursor-pointer ${
+                driveSources.length === 0
+                  ? 'bg-[#8C271E] text-white hover:bg-[#A32E24]'
+                  : 'border border-slate-200/80 dark:border-zinc-800 text-slate-600 dark:text-zinc-300 hover:border-[#8C271E]/50'
+              }`}
+            >
+              <HardDrive
+                size={12}
+                className={driveSources.length > 0 ? 'text-[#8C271E] dark:text-[#E56B5F] shrink-0' : 'shrink-0'}
+              />
+              {!sidebarCollapsed && (
+                <span className="truncate">
+                  {driveSources.length === 0 ? 'Drive' : `Drives (${driveSources.length})`}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              disabled={drawerSyncing || autoSyncingDrive}
+              onClick={() => void handleDrawerSync()}
+              title="Synchroniser Google Drive"
+              aria-label="Synchroniser Google Drive"
+              className="h-8 w-8 rounded-lg border border-slate-200/80 dark:border-zinc-800 text-[#8C271E] dark:text-[#E56B5F] hover:border-[#8C271E]/50 inline-flex items-center justify-center shrink-0 disabled:opacity-50 transition cursor-pointer"
+            >
+              <RefreshCw
+                size={12}
+                className={drawerSyncing || autoSyncingDrive ? 'animate-spin' : ''}
+              />
+            </button>
+          </div>
+
           <button
             type="button"
             onClick={() => onPageChange('profile')}
@@ -438,7 +483,8 @@ export function Layout({
         </div>
       </motion.aside>
 
-      {/* Mobile Spotify-Style Top Bar: [PFP] [Tout | Projets | Sons | Textes] [🔍] */}
+      {/* Mobile Spotify-Style Top Bar: ONLY visible on Accueil root (other pages show only the fixed top-left Back button!) */}
+      {!hideMobileHeader && (
       <header className="md:hidden fixed top-0 inset-x-0 z-20 pt-[calc(env(safe-area-inset-top)+8px)] bg-white/95 dark:bg-[#0e0b0b]/95 backdrop-blur-xl border-b border-slate-200/70 dark:border-white/[0.06]">
         <div className="h-12 px-3.5 flex items-center gap-2.5">
           {/* PFP opens Left Slide-Out Sidebar Drawer */}
@@ -462,39 +508,26 @@ export function Layout({
             )}
           </button>
 
-          {/* Filter Pills (on Accueil) OR Back to Accueil pill (on full list / overlay pages) */}
-          {activePage === 'dashboard' ? (
-            <div className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-              {HOME_FILTER_PILLS.map((pill) => {
-                const active = homeFilter === pill.id;
-                return (
-                  <button
-                    key={pill.id}
-                    type="button"
-                    onClick={() => onHomeFilterChange(pill.id)}
-                    className={`rounded-full px-3 py-1.5 text-xs font-semibold shrink-0 transition cursor-pointer ${
-                      active
-                        ? 'bg-[#8C271E] text-white shadow-xs shadow-[#8C271E]/25'
-                        : 'bg-slate-100 dark:bg-white/[0.07] text-slate-700 dark:text-zinc-200'
-                    }`}
-                  >
-                    {pill.label}
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="flex-1 min-w-0 flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => onPageChange('dashboard')}
-                className="inline-flex items-center gap-1 rounded-full bg-slate-100 dark:bg-white/[0.08] px-3 py-1.5 text-xs font-semibold text-slate-800 dark:text-zinc-100 active:scale-95 transition cursor-pointer"
-              >
-                <ChevronLeft size={14} />
-                <span>Accueil</span>
-              </button>
-            </div>
-          )}
+          {/* Filter Pills */}
+          <div className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {HOME_FILTER_PILLS.map((pill) => {
+              const active = homeFilter === pill.id;
+              return (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => onHomeFilterChange(pill.id)}
+                  className={`rounded-full px-3 py-1.5 text-xs font-semibold shrink-0 transition cursor-pointer ${
+                    active
+                      ? 'bg-[#8C271E] text-white shadow-xs shadow-[#8C271E]/25'
+                      : 'bg-slate-100 dark:bg-white/[0.07] text-slate-700 dark:text-zinc-200'
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              );
+            })}
+          </div>
 
           {/* Global Instant Search */}
           <button
@@ -508,6 +541,7 @@ export function Layout({
           </button>
         </div>
       </header>
+      )}
 
       {/* Mobile Spotify-Style Slide-Out Left Sidebar Drawer (triggered by tapping PFP) */}
       <AnimatePresence>
@@ -736,8 +770,12 @@ export function Layout({
 
       {/* Full-Width Standalone Music Main Workspace */}
       <main
-        className={`flex-1 min-w-0 px-3.5 sm:px-7 lg:px-10 pt-[calc(4.15rem+env(safe-area-inset-top))] md:pt-6 max-w-7xl w-full mx-auto ${
-          currentTrack ? 'pb-28 md:pb-28' : 'pb-10 md:pb-10'
+        className={`flex-1 min-w-0 px-3.5 sm:px-7 lg:px-10 ${
+          hideMobileHeader
+            ? 'pt-[calc(3.5rem+env(safe-area-inset-top))] md:pt-14'
+            : 'pt-[calc(4.15rem+env(safe-area-inset-top))] md:pt-6'
+        } max-w-7xl w-full mx-auto ${
+          currentTrack ? 'pb-24 md:pb-24' : 'pb-10 md:pb-10'
         }`}
       >
         {children}

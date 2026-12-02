@@ -144,7 +144,7 @@ export function TrackCard({
         onOpenContextMenu(e, group, track.id, null);
       }}
       title="Clic sur la carte pour ouvrir la page du morceau · Clic sur ▶ pour lire · Clic droit pour options"
-      className={`group relative rounded-2xl border p-3.5 transition-all cursor-pointer select-none flex flex-col justify-between gap-3 ${
+      className={`group relative rounded-lg border p-3.5 transition-all cursor-pointer select-none flex flex-col justify-between gap-3 ${
         isCurrentTrack
           ? 'border-[#8C271E]/65 dark:border-[#8C271E]/75 bg-[#8C271E]/[0.04] dark:bg-[#8C271E]/[0.11] ring-1 ring-[#8C271E]/25 shadow-sm'
           : 'border-slate-200/80 dark:border-zinc-800/80 bg-white dark:bg-[#141010] hover:border-[#8C271E]/35 dark:hover:border-[#8C271E]/45 hover:shadow-sm'
@@ -161,7 +161,7 @@ export function TrackCard({
           }}
           aria-label={isPlaying ? `Mettre en pause ${group.baseTitle}` : `Lire ${group.baseTitle}`}
           title={isPlaying ? 'Pause' : 'Lire ce morceau'}
-          className={`relative group/play shrink-0 rounded-xl overflow-hidden border border-slate-200/70 dark:border-zinc-800 shadow-xs cursor-pointer active:scale-95 transition ${
+          className={`relative group/play shrink-0 rounded-md overflow-hidden border border-slate-200/70 dark:border-zinc-800 shadow-xs cursor-pointer active:scale-95 transition ${
             compact ? 'h-12 w-12' : 'h-14 w-14'
           }`}
         >

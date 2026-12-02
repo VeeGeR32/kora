@@ -51,6 +51,8 @@ interface LyricsStudioProps {
   initialDocId?: string | null;
   openRequest?: { docId: string; nonce: number } | null;
   resetNonce?: number;
+  closeDocNonce?: number;
+  onActiveDocChange?: (isOpen: boolean) => void;
   onCloseDoc?: () => void;
   backLabel?: string;
   onOpenDocContextMenu?: (e: React.MouseEvent, doc: LyricsDoc) => void;
@@ -92,6 +94,8 @@ export function LyricsStudio({
   initialDocId,
   openRequest,
   resetNonce = 0,
+  closeDocNonce = 0,
+  onActiveDocChange,
   onCloseDoc,
   backLabel,
   onOpenDocContextMenu,
@@ -141,6 +145,17 @@ export function LyricsStudio({
       setActiveDocId(null);
     }
   }, [resetNonce]);
+
+  useEffect(() => {
+    onActiveDocChange?.(Boolean(activeDocId));
+  }, [activeDocId, onActiveDocChange]);
+
+  useEffect(() => {
+    if (closeDocNonce > 0 && activeDocId) {
+      setActiveDocId(null);
+      onCloseDoc?.();
+    }
+  }, [closeDocNonce]);
 
   useEffect(() => {
     if (openRequest?.docId) {
@@ -807,7 +822,7 @@ export function LyricsStudio({
                   e.stopPropagation();
                   onOpenDocContextMenu(e, doc);
                 }}
-                className="group tempo-card rounded-2xl p-4 flex flex-col justify-between gap-3 cursor-pointer hover:border-slate-300 dark:hover:border-zinc-700 hover:shadow-sm transition"
+                className="group tempo-card rounded-lg p-4 flex flex-col justify-between gap-3 cursor-pointer hover:border-slate-300 dark:hover:border-zinc-700 hover:shadow-sm transition"
               >
                 <div className="space-y-2">
                   <div className="flex items-start justify-between gap-2">

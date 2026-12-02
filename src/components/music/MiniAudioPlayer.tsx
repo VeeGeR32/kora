@@ -858,7 +858,7 @@ export function MiniAudioPlayer() {
 
   return (
     <>
-      {/* ================= FLOATING SPOTIFY-STYLE MINI PLAYER ================= */}
+      {/* ================= FULL-WIDTH DOCKED BOTTOM PLAYER ================= */}
       <AnimatePresence>
         {currentTrack && !expanded && (
           <motion.div
@@ -868,13 +868,24 @@ export function MiniAudioPlayer() {
             exit={{ opacity: 0, y: 10 }}
             transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
             onWheel={handleMiniWheel}
-            className={`fixed bottom-[calc(0.65rem+env(safe-area-inset-bottom))] md:bottom-4 left-2.5 right-2.5 md:left-64 [[data-sidebar-collapsed=true]_&]:md:left-24 md:right-6 z-[48] max-w-2xl md:mx-auto rounded-2xl bg-white/95 dark:bg-[#171313]/96 text-slate-900 dark:text-white border backdrop-blur-md transition-[bottom,left,border-color] duration-200 overflow-hidden ${
+            className={`fixed bottom-0 inset-x-0 z-[55] w-full rounded-none border-t border-x-0 border-b-0 bg-white/96 dark:bg-[#141010]/97 text-slate-900 dark:text-white backdrop-blur-xl pb-[env(safe-area-inset-bottom)] transition-[border-color] duration-200 overflow-hidden ${
               isRemotePlayback
-                ? 'border-emerald-500/40 dark:border-emerald-400/40 shadow-lg shadow-emerald-500/10'
-                : 'border-slate-200/90 dark:border-white/10 shadow-lg shadow-black/10 dark:shadow-black/45'
+                ? 'border-emerald-500/45 shadow-[0_-4px_24px_rgba(16,185,129,0.12)]'
+                : 'border-slate-200/90 dark:border-white/10 shadow-[0_-4px_24px_rgba(0,0,0,0.08)] dark:shadow-[0_-4px_28px_rgba(0,0,0,0.5)]'
             }`}
           >
-            <div className="flex items-center justify-between gap-2 px-2 py-1.5">
+            {/* Ultra-Thin Spotify Hairline Progress Bar along Top Edge */}
+            <div className="h-[2.5px] w-full bg-slate-200/80 dark:bg-white/10 overflow-hidden">
+              <div
+                ref={miniProgressFillRef}
+                style={{ transform: 'scaleX(0)' }}
+                className={`h-full w-full origin-left will-change-transform ${
+                  isRemotePlayback ? 'bg-emerald-500' : 'bg-[#8C271E] dark:bg-[#E04F42]'
+                }`}
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-2.5 px-3 sm:px-5 py-2">
               {/* Swipeable Cover + Title */}
               <div
                 onPointerDown={handleMiniPointerDown}
@@ -900,7 +911,7 @@ export function MiniAudioPlayer() {
                       className="flex items-center gap-2.5 min-w-0"
                     >
                       <div
-                        className={`relative h-10 w-10 rounded-lg overflow-hidden border border-slate-200/70 dark:border-white/10 shrink-0 ${
+                        className={`relative h-10 w-10 rounded-md overflow-hidden border border-slate-200/70 dark:border-white/10 shrink-0 ${
                           isLoadingTrack ? 'animate-pulse opacity-75' : ''
                         }`}
                       >
@@ -1005,17 +1016,6 @@ export function MiniAudioPlayer() {
                   <X size={13} />
                 </button>
               </div>
-            </div>
-
-            {/* Ultra-Thin Spotify Hairline Progress Bar */}
-            <div className="h-[2.5px] w-full bg-slate-200/80 dark:bg-white/10 overflow-hidden">
-              <div
-                ref={miniProgressFillRef}
-                style={{ transform: 'scaleX(0)' }}
-                className={`h-full w-full origin-left will-change-transform ${
-                  isRemotePlayback ? 'bg-emerald-500' : 'bg-[#8C271E] dark:bg-[#E04F42]'
-                }`}
-              />
             </div>
           </motion.div>
         )}
