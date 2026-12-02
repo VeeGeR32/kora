@@ -34,6 +34,8 @@ import { TrackContextMenu, type TrackContextMenuState } from './TrackContextMenu
 import { LinkVersionModal, type LinkVersionModalState } from './LinkVersionModal';
 import { ProjectCoverArtwork } from './ProjectCoverArtwork';
 import { TrackCardSkeletonGrid } from '../ui/Skeleton';
+import { HomeShowcase } from './HomeShowcase';
+import type { HomeFilter } from '../Layout';
 
 const LyricsStudio = lazy(() =>
   import('./LyricsStudio').then((m) => ({ default: m.LyricsStudio }))
@@ -93,6 +95,9 @@ const EMPTY_TAB_STATE: TabActivityState = {
 interface MusicViewProps {
   subTab: MusicSubTab;
   onSubTabChange: (next: MusicSubTab) => void;
+  homeFilter?: HomeFilter;
+  onHomeFilterChange?: (next: HomeFilter) => void;
+  driveManagerNonce?: number;
   tabResetRequest?: { page: NavTabKey; nonce: number } | null;
   isSettingsOpen?: boolean;
   onOpenSettings?: () => void;
@@ -105,6 +110,9 @@ type LibrarySort = 'recent' | 'name' | 'versions' | 'rating' | 'potential' | 'ga
 export function MusicView({
   subTab,
   onSubTabChange,
+  homeFilter = 'all',
+  onHomeFilterChange,
+  driveManagerNonce = 0,
   tabResetRequest = null,
   isSettingsOpen = false,
   onOpenSettings,
@@ -246,7 +254,6 @@ export function MusicView({
   const [lyricsReturnContext, setLyricsReturnContext] = useState<{
     prevSubTab: MusicSubTab;
   } | null>(null);
-  const [showAllFavoritesMobile, setShowAllFavoritesMobile] = useState(false);
 
   // Clear any pending lyrics open request when navigating away from the Textes tab
   useEffect(() => {
@@ -304,6 +311,10 @@ export function MusicView({
   // Google Drive modal state
   const [syncingDrive, setSyncingDrive] = useState(false);
   const [permanentSetupOpen, setPermanentSetupOpen] = useState(false);
+
+  useEffect(() => {
+    if (driveManagerNonce > 0) setPermanentSetupOpen(true);
+  }, [driveManagerNonce]);
 
   // Library search / filter / sort / grouping / project filter
   const [libSearch, setLibSearch] = useState('');
@@ -398,8 +409,6 @@ export function MusicView({
     () => trackGroups.filter((g) => g.isFavorite),
     [trackGroups]
   );
-
-  const recentGroups = useMemo(() => trackGroups.slice(0, 12), [trackGroups]);
 
   const filteredLibraryGroups = useMemo(() => {
     const baseList = groupVersions ? trackGroups : flatTrackGroups;
@@ -982,8 +991,12 @@ export function MusicView({
 
   return (
     <div className="space-y-5 pb-14">
-      {/* Persistent Top Section Header + Compact Drive Sync (ALWAYS visible across every page & sub-page!) */}
-      <div className="flex items-center justify-between gap-3 pb-1 border-b border-[#8C271E]/15 dark:border-[#8C271E]/25">
+      {/* Persistent Top Section Header + Compact Drive Sync (hidden on mobile Accueil so Spotify 2×4 grid sits directly under the filter header!) */}
+      <div
+        className={`${
+          subTab === 'dashboard' && !hasActiveSubPage ? 'hidden md:flex' : 'flex'
+        } items-center justify-between gap-3 pb-1 border-b border-[#8C271E]/15 dark:border-[#8C271E]/25`}
+      >
         <div className="flex items-center gap-2.5 min-w-0">
           <span
             aria-hidden="true"
@@ -1168,215 +1181,70 @@ export function MusicView({
         </section>
       )}
 
-      {/* ================= TAB 1: DASHBOARD MUSIC (MISE EN AVANT) ================= */}
+      {/* ================= TAB 1: SPOTIFY-STYLE UNIFIED ACCUEIL ================= */}
       {subTab === 'dashboard' && (
-        <div className="space-y-6">
-
-          {/* Compact Minimalist Stats Strip */}
-          <div className="flex items-center gap-x-3 gap-y-1 flex-wrap text-[11px] text-slate-400 dark:text-zinc-500 px-0.5">
-            <span>
-              <strong className="font-mono font-semibold text-slate-700 dark:text-zinc-200 tabular-nums">
-                {trackGroups.length}
-              </strong>{' '}
-              sons
-            </span>
-            <span className="opacity-40">·</span>
-            <span className="inline-flex items-center gap-1">
-              <Star size={10} className="text-amber-400" fill="currentColor" />
-              <strong className="font-mono font-semibold text-slate-700 dark:text-zinc-200 tabular-nums">
-                {favoriteGroups.length}
-              </strong>{' '}
-              favoris
-            </span>
-            <span className="opacity-40">·</span>
-            <span>
-              <strong className="font-mono font-semibold text-slate-700 dark:text-zinc-200 tabular-nums">
-                {state.lyricsDocs.filter((d) => !d.deletedAt).length}
-              </strong>{' '}
-              textes
-            </span>
-            <span className="opacity-40">·</span>
-            <span>
-              <strong className="font-mono font-semibold text-slate-700 dark:text-zinc-200 tabular-nums">
-                {state.musicProjects.length}
-              </strong>{' '}
-              projets
-            </span>
-          </div>
-
-          {/* ===== FEATURED SECTION 1: FAVORIS ★ ===== */}
-          <section className="space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Star size={15} className="text-amber-400" fill="currentColor" />
-                <h2 className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
-                  Favoris
-                </h2>
-                {favoriteGroups.length > 0 && (
-                  <span className="font-mono text-[11px] text-slate-400">
-                    ({favoriteGroups.length})
-                  </span>
-                )}
-              </div>
-              {favoriteGroups.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const favQueue = favoriteGroups.map(getActiveTrackForGroup);
-                    if (favQueue.length > 0) void player.playShuffled(favQueue);
-                  }}
-                  title="Lecture aléatoire des favoris (sans répétition)"
-                  aria-label="Lecture aléatoire des favoris"
-                  className="h-8 w-8 rounded-full inline-flex items-center justify-center text-slate-500 dark:text-zinc-400 hover:text-slate-950 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-zinc-800 transition cursor-pointer"
-                >
-                  <Shuffle size={15} />
-                </button>
-              )}
-            </div>
-
-            {favoriteGroups.length === 0 ? (
-              <div className="tempo-card rounded-2xl px-4 py-5 text-center">
-                <p className="text-xs text-slate-400">
-                  Aucun favori pour l’instant — clique sur <span className="text-amber-400 font-semibold">★</span> ou fais un <strong>clic droit</strong> sur un son pour le mettre en avant ici.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {favoriteGroups.map((group, idx) => {
-                    const activeTrack = getActiveTrackForGroup(group);
-                    const isCurrent = player.currentTrack?.id === activeTrack.id;
-                    const isPlayingProd = Boolean(
-                      group.prodTracks.some((p) => p.track.id === player.currentTrack?.id) &&
-                        player.isPlaying
-                    );
-                    const favQueue = favoriteGroups.map(getActiveTrackForGroup);
-                    const hideOnMobile = !showAllFavoritesMobile && idx >= 3;
-                    return (
-                      <div key={group.groupKey} className={hideOnMobile ? 'hidden sm:block' : ''}>
-                        <TrackCard
-                          group={group}
-                          selectedTrackId={activeTrack.id}
-                          isCurrentTrack={isCurrent}
-                          isPlaying={isCurrent && player.isPlaying}
-                          isPlayingProd={isPlayingProd}
-                          onPlay={(trk) =>
-                            player.currentTrack?.id === trk.id
-                              ? player.togglePlay()
-                              : void player.playTrack(trk, 0, favQueue)
-                          }
-                          onPlayProd={(pt) => handlePlayProd(pt, activeTrack)}
-                          onToggleFavorite={handleToggleFavorite}
-                          onOpenDetails={(g, tid) =>
-                            setDetailTarget({ groupKey: g.groupKey, trackId: tid })
-                          }
-                          onOpenContextMenu={handleOpenContextMenu}
-                        />
-                      </div>
-                    );
-                  })}
-                </div>
-                {favoriteGroups.length > 3 && (
-                  <button
-                    type="button"
-                    onClick={() => setShowAllFavoritesMobile((v) => !v)}
-                    className="sm:hidden w-full py-2 rounded-xl border border-slate-200/80 dark:border-zinc-800 text-xs font-medium text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 transition cursor-pointer"
-                  >
-                    {showAllFavoritesMobile
-                      ? 'Réduire les favoris'
-                      : `Voir tous les favoris (${favoriteGroups.length})`}
-                  </button>
-                )}
-              </div>
-            )}
-          </section>
-
-          {/* ===== FEATURED SECTION 2: SONS RÉCENTS (DERNIÈRE VERSION) ===== */}
-          <section className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
-                  Sons récents · Dernière version
-                </h2>
-                <p className="text-[11px] text-slate-400 mt-0.5">
-                  Clic sur ▶ pour écouter · Clic sur la carte pour ouvrir la page du morceau · Clic droit (ou ⋯) pour options
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setSubTab('library')}
-                  className="text-xs font-medium text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:underline cursor-pointer"
-                >
-                  Tout voir ({trackGroups.length}) →
-                </button>
-              </div>
-            </div>
-
-            {recentGroups.length === 0 ? (
-              syncingDrive || autoSyncingDrive ? (
-                <TrackCardSkeletonGrid count={6} />
-              ) : (
-                <div className="tempo-card rounded-2xl p-7 text-center space-y-3">
-                  <p className="text-xs text-slate-400">
-                    {driveSources.length === 0
-                      ? 'Connecte ton premier dossier Google Drive ci-dessus pour charger tes MP3.'
-                      : 'Aucun MP3 trouvé dans tes dossiers connectés.'}
-                  </p>
-                  <button
-                    type="button"
-                    disabled={syncingDrive || autoSyncingDrive}
-                    onClick={() =>
-                      driveSources.length === 0
-                        ? setPermanentSetupOpen(true)
-                        : void handleSyncAllDrive(true)
-                    }
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#8C271E] text-white shadow-xs shadow-[#8C271E]/25 px-4 py-2 text-xs font-semibold cursor-pointer"
-                  >
-                    <RefreshCw size={13} className={syncingDrive || autoSyncingDrive ? 'animate-spin' : ''} />
-                    {driveSources.length === 0 ? 'Connecter un Google Drive' : 'Synchroniser Google Drive'}
-                  </button>
-                </div>
-              )
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                {recentGroups.map((group, idx) => {
-                  const activeTrack = getActiveTrackForGroup(group);
-                  const isCurrent = player.currentTrack?.id === activeTrack.id;
-                  const isPlayingProd = Boolean(
-                    group.prodTracks.some((p) => p.track.id === player.currentTrack?.id) &&
-                      player.isPlaying
-                  );
-                  const recentQueue = recentGroups.map(getActiveTrackForGroup);
-                  return (
-                    <div key={group.groupKey} className={idx >= 4 ? 'hidden sm:block' : ''}>
-                      <TrackCard
-                        group={group}
-                        selectedTrackId={activeTrack.id}
-                        isCurrentTrack={isCurrent}
-                        isPlaying={isCurrent && player.isPlaying}
-                        isPlayingProd={isPlayingProd}
-                        onPlay={(trk) =>
-                          player.currentTrack?.id === trk.id
-                            ? player.togglePlay()
-                            : void player.playTrack(trk, 0, recentQueue)
-                        }
-                        onPlayProd={(pt) => handlePlayProd(pt, activeTrack)}
-                        onToggleFavorite={handleToggleFavorite}
-                        onOpenDetails={(g, tid) =>
-                          setDetailTarget({ groupKey: g.groupKey, trackId: tid })
-                        }
-                        onOpenContextMenu={handleOpenContextMenu}
-                      />
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-
-          {renderProjectsSection(true)}
-        </div>
+        <HomeShowcase
+          homeFilter={homeFilter}
+          onHomeFilterChange={(next) => onHomeFilterChange?.(next)}
+          projects={state.musicProjects}
+          playlists={playlists}
+          trackGroups={trackGroups}
+          favoriteGroups={favoriteGroups}
+          lyricsDocs={state.lyricsDocs}
+          allTracks={state.musicTracks}
+          currentTrackId={player.currentTrack?.id || null}
+          isPlaying={player.isPlaying}
+          syncingDrive={syncingDrive || autoSyncingDrive}
+          hasDriveSources={driveSources.length > 0}
+          onPlayTrack={(trk, queue) => void player.playTrack(trk, 0, queue)}
+          onTogglePlay={() => player.togglePlay()}
+          onOpenProject={(projId) => setOpenProjectId(projId)}
+          onOpenPlaylist={(plId) => setOpenPlaylistId(plId)}
+          onOpenTrack={(grp, tid) => setDetailTarget({ groupKey: grp.groupKey, trackId: tid })}
+          onOpenLyricsDoc={(docId) => {
+            setLyricsReturnContext({ prevSubTab: 'dashboard' });
+            setLyricsOpenRequest({ docId, nonce: Date.now() });
+            onSubTabChange('lyrics');
+          }}
+          onCreateProject={() => setShowNewProj(true)}
+          onCreateLyricsDoc={() => {
+            const newDocId = addLyricsDoc({ title: 'Nouveau texte' });
+            setLyricsReturnContext({ prevSubTab: 'dashboard' });
+            setLyricsOpenRequest({ docId: newDocId, nonce: Date.now() });
+            onSubTabChange('lyrics');
+          }}
+          onShowAllProjects={() => onSubTabChange('projects')}
+          onShowAllTracks={(preset) => {
+            if (preset) setLibFilter(preset);
+            onSubTabChange('library');
+          }}
+          onShowAllLyrics={() => {
+            setLyricsOpenRequest(null);
+            setLyricsReturnContext(null);
+            onSubTabChange('lyrics');
+          }}
+          onOpenTrackContextMenu={handleOpenContextMenu}
+          onOpenProjectContextMenu={(e, proj) => {
+            setContextMenu(null);
+            setStudioContextMenu({
+              kind: 'project',
+              project: proj,
+              x: e.clientX,
+              y: e.clientY,
+            });
+          }}
+          onOpenLyricsContextMenu={(e, doc) => {
+            setContextMenu(null);
+            setStudioContextMenu({
+              kind: 'lyrics',
+              doc,
+              x: e.clientX,
+              y: e.clientY,
+            });
+          }}
+          onOpenDriveManager={() => setPermanentSetupOpen(true)}
+          onSyncDrive={() => void handleSyncAllDrive(true)}
+        />
       )}
 
       {/* ================= TAB: PROJETS (ALBUMS, EP, SINGLES, MIXTAPES, PLAYLISTS) ================= */}

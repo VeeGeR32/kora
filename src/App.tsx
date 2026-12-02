@@ -3,7 +3,7 @@ import { AppProvider, useApp } from './context/AppContext';
 import { AudioPlayerProvider, useAudioPlayer } from './context/AudioPlayerContext';
 import { AuthGate } from './components/AuthGate';
 import { AppBootSkeleton } from './components/ui/Skeleton';
-import { Layout, type AppPage } from './components/Layout';
+import { Layout, type AppPage, type HomeFilter } from './components/Layout';
 import { MusicView, type MusicSubTab } from './components/music/MusicView';
 import { PublicSharePage } from './components/music/PublicSharePage';
 
@@ -38,6 +38,8 @@ function KoraMusicApp() {
   const [activePage, setActivePageState] = useState<AppPage>(() =>
     sanitizeSavedPage(state.preferences.lastSession?.musicSubTab)
   );
+  const [homeFilter, setHomeFilter] = useState<HomeFilter>('all');
+  const [driveManagerNonce, setDriveManagerNonce] = useState(0);
   const [tabResetRequest, setTabResetRequest] = useState<{
     page: AppPage;
     nonce: number;
@@ -172,14 +174,19 @@ function KoraMusicApp() {
       }
 
       if (e.key === '1') setActivePage('dashboard');
-      else if (e.key === '2') setActivePage('library');
-      else if (e.key === '3') setActivePage('projects');
+      else if (e.key === '2') setActivePage('projects');
+      else if (e.key === '3') setActivePage('library');
       else if (e.key === '4') setActivePage('lyrics');
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [setActivePage]);
+
+  const handleHomeFilterChange = useCallback((next: HomeFilter) => {
+    setHomeFilter(next);
+    setTabResetRequest({ page: 'dashboard', nonce: Date.now() });
+  }, []);
 
   if (cloudConfigured && !authReady && !offlineSessionReady) {
     return <AppBootSkeleton />;
@@ -190,9 +197,18 @@ function KoraMusicApp() {
   }
 
   return (
-    <Layout activePage={activePage} onPageChange={setActivePage}>
+    <Layout
+      activePage={activePage}
+      onPageChange={setActivePage}
+      homeFilter={homeFilter}
+      onHomeFilterChange={handleHomeFilterChange}
+      onOpenDriveManager={() => setDriveManagerNonce((n) => n + 1)}
+    >
       <MusicView
         subTab={activePage === 'settings' || activePage === 'docs' ? 'dashboard' : activePage}
+        homeFilter={homeFilter}
+        onHomeFilterChange={handleHomeFilterChange}
+        driveManagerNonce={driveManagerNonce}
         isSettingsOpen={activePage === 'settings'}
         onOpenSettings={() => setActivePage('settings')}
         isDocsOpen={activePage === 'docs'}

@@ -868,7 +868,7 @@ export function MiniAudioPlayer() {
             exit={{ opacity: 0, y: 10 }}
             transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
             onWheel={handleMiniWheel}
-            className={`fixed bottom-[calc(4.25rem+env(safe-area-inset-bottom))] md:bottom-4 left-2.5 right-2.5 md:left-64 [[data-sidebar-collapsed=true]_&]:md:left-24 md:right-6 z-[48] max-w-2xl md:mx-auto rounded-2xl bg-white/95 dark:bg-[#171313]/96 text-slate-900 dark:text-white border backdrop-blur-md transition-[bottom,left,border-color] duration-200 overflow-hidden ${
+            className={`fixed bottom-[calc(0.65rem+env(safe-area-inset-bottom))] md:bottom-4 left-2.5 right-2.5 md:left-64 [[data-sidebar-collapsed=true]_&]:md:left-24 md:right-6 z-[48] max-w-2xl md:mx-auto rounded-2xl bg-white/95 dark:bg-[#171313]/96 text-slate-900 dark:text-white border backdrop-blur-md transition-[bottom,left,border-color] duration-200 overflow-hidden ${
               isRemotePlayback
                 ? 'border-emerald-500/40 dark:border-emerald-400/40 shadow-lg shadow-emerald-500/10'
                 : 'border-slate-200/90 dark:border-white/10 shadow-lg shadow-black/10 dark:shadow-black/45'

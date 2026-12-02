@@ -8,13 +8,17 @@ import {
   CloudOff,
   Disc3,
   FileText,
+  HardDrive,
   Home,
   ListMusic,
   Moon,
+  RefreshCw,
   Search,
   Settings,
   Sun,
   Undo2,
+  User,
+  X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useAudioPlayer } from '../context/AudioPlayerContext';
@@ -25,34 +29,64 @@ import { MiniAudioPlayer } from './music/MiniAudioPlayer';
 import type { MusicSubTab } from './music/MusicView';
 
 export type AppPage = MusicSubTab | 'settings' | 'docs';
+export type HomeFilter = 'all' | 'projects' | 'tracks' | 'lyrics';
 
 interface LayoutProps {
   activePage: AppPage;
   onPageChange: (page: AppPage) => void;
+  homeFilter: HomeFilter;
+  onHomeFilterChange: (next: HomeFilter) => void;
+  onOpenDriveManager?: () => void;
   children: React.ReactNode;
 }
+
+const HOME_FILTER_PILLS: { id: HomeFilter; label: string }[] = [
+  { id: 'all', label: 'Tout' },
+  { id: 'projects', label: 'Projets' },
+  { id: 'tracks', label: 'Sons' },
+  { id: 'lyrics', label: 'Textes' },
+];
 
 const NAV_ITEMS: {
   id: MusicSubTab;
   label: string;
-  mobileLabel: string;
   shortcut: string;
   icon: React.ComponentType<{ size?: number; strokeWidth?: number }>;
 }[] = [
-  { id: 'dashboard', label: 'Accueil', mobileLabel: 'Accueil', shortcut: '1', icon: Home },
-  { id: 'library', label: 'Sons', mobileLabel: 'Sons', shortcut: '2', icon: ListMusic },
-  { id: 'projects', label: 'Projets', mobileLabel: 'Projets', shortcut: '3', icon: Disc3 },
-  { id: 'lyrics', label: 'Textes', mobileLabel: 'Textes', shortcut: '4', icon: FileText },
+  { id: 'dashboard', label: 'Accueil', shortcut: '1', icon: Home },
+  { id: 'projects', label: 'Projets', shortcut: '2', icon: Disc3 },
+  { id: 'library', label: 'Sons', shortcut: '3', icon: ListMusic },
+  { id: 'lyrics', label: 'Textes', shortcut: '4', icon: FileText },
 ];
 
-export function Layout({ activePage, onPageChange, children }: LayoutProps) {
-  const { state, playlists, toggleTheme, toast, dismissToast, cloudUser, cloudSyncing } = useApp();
+export function Layout({
+  activePage,
+  onPageChange,
+  homeFilter,
+  onHomeFilterChange,
+  onOpenDriveManager,
+  children,
+}: LayoutProps) {
+  const {
+    state,
+    playlists,
+    driveSources,
+    autoSyncingDrive,
+    syncAllConnectedDrives,
+    toggleTheme,
+    toast,
+    dismissToast,
+    cloudUser,
+    cloudSyncing,
+  } = useApp();
   const { currentTrack } = useAudioPlayer();
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return window.localStorage.getItem('kora_sidebar_collapsed') === '1';
   });
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [drawerSyncing, setDrawerSyncing] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
 
   useEffect(() => {
@@ -64,6 +98,16 @@ export function Layout({ activePage, onPageChange, children }: LayoutProps) {
       delete document.documentElement.dataset.sidebarCollapsed;
     };
   }, [sidebarCollapsed]);
+
+  // Close mobile drawer on page change or Escape key
+  useEffect(() => {
+    if (!mobileDrawerOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileDrawerOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [mobileDrawerOpen]);
 
   // Ctrl+B / Cmd+B toggles sidebar · Ctrl+K / Cmd+K opens Global Search
   useEffect(() => {
@@ -106,22 +150,48 @@ export function Layout({ activePage, onPageChange, children }: LayoutProps) {
     return null;
   };
 
+  const displayName =
+    state.preferences.name || cloudUser?.displayName || cloudUser?.email?.split('@')[0] || 'Mon Profil';
+  const avatarSrc = state.preferences.avatarUrl || cloudUser?.photoURL || '';
+  const initials = (state.preferences.name || cloudUser?.displayName || cloudUser?.email || 'R')
+    .slice(0, 2)
+    .toUpperCase();
+
+  const navigateFromDrawer = (page: AppPage) => {
+    setMobileDrawerOpen(false);
+    onPageChange(page);
+  };
+
+  const handleDrawerSync = async () => {
+    if (drawerSyncing || autoSyncingDrive) return;
+    if (driveSources.length === 0) {
+      setMobileDrawerOpen(false);
+      onOpenDriveManager?.();
+      return;
+    }
+    setDrawerSyncing(true);
+    try {
+      await syncAllConnectedDrives({ forceRefresh: true });
+    } finally {
+      setDrawerSyncing(false);
+    }
+  };
+
   return (
     <div className="min-h-[100dvh] flex flex-col md:flex-row bg-[var(--bg)] text-[var(--text)] transition-colors duration-200">
-      {/* Rowav Signature Top Crimson Accent Bar (visible across every page) */}
+      {/* Rodwav Signature Top Crimson Accent Bar */}
       <div
         aria-hidden="true"
         className="fixed top-0 inset-x-0 h-[3px] z-[65] pointer-events-none bg-gradient-to-r from-[#6E1D16] via-[#8C271E] to-[#C23B2E]"
       />
 
-      {/* Desktop Fluid Collapsible Side Rail (smooth spring width 240px <-> 72px with side-edge handle) */}
+      {/* Desktop Fluid Collapsible Side Rail */}
       <motion.aside
         initial={false}
         animate={{ width: sidebarCollapsed ? 72 : 240 }}
         transition={{ type: 'spring', stiffness: 340, damping: 34, mass: 0.85 }}
         className="hidden md:flex md:flex-col shrink-0 relative bg-white/88 dark:bg-[#120c0c]/95 backdrop-blur-xl sticky top-0 h-screen justify-between border-r border-[#8C271E]/18 dark:border-[#8C271E]/30 z-30 py-5"
       >
-        {/* Tactile Side-Edge Collapse/Expand Handle (always anchored cleanly on the right edge) */}
         <button
           type="button"
           onClick={() => setSidebarCollapsed((v) => !v)}
@@ -202,7 +272,7 @@ export function Layout({ activePage, onPageChange, children }: LayoutProps) {
             )}
           </button>
 
-          {/* 5-Section Music Navigation */}
+          {/* Desktop Quick Navigation */}
           <nav className="space-y-1">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
@@ -277,7 +347,7 @@ export function Layout({ activePage, onPageChange, children }: LayoutProps) {
           <button
             type="button"
             onClick={() => onPageChange('profile')}
-            title="Mon Profil Artiste, Stats & Portfolio"
+            title="Mon Profil Artiste"
             className={`w-full flex items-center ${
               sidebarCollapsed ? 'justify-center' : 'gap-2.5'
             } rounded-xl p-1.5 transition cursor-pointer text-left ${
@@ -286,9 +356,9 @@ export function Layout({ activePage, onPageChange, children }: LayoutProps) {
                 : 'hover:bg-slate-100/80 dark:hover:bg-zinc-800/60'
             }`}
           >
-            {state.preferences.avatarUrl || cloudUser?.photoURL ? (
+            {avatarSrc ? (
               <img
-                src={state.preferences.avatarUrl || cloudUser?.photoURL || ''}
+                src={avatarSrc}
                 alt="Profil"
                 className="h-8 w-8 rounded-full object-cover shrink-0 border border-slate-200 dark:border-zinc-700"
               />
@@ -304,19 +374,15 @@ export function Layout({ activePage, onPageChange, children }: LayoutProps) {
                     : 'bg-[#8C271E] text-white'
                 }`}
               >
-                {(state.preferences.name || cloudUser?.displayName || cloudUser?.email || 'R')
-                  .slice(0, 2)
-                  .toUpperCase()}
+                {initials}
               </div>
             )}
             {!sidebarCollapsed && (
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-semibold truncate text-slate-900 dark:text-zinc-100">
-                  {state.preferences.name || cloudUser?.displayName || 'Mon Profil'}
+                  {displayName}
                 </p>
-                <p className="text-[10px] text-slate-400 truncate">
-                  Voir mon profil
-                </p>
+                <p className="text-[10px] text-slate-400 truncate">Voir mon profil</p>
               </div>
             )}
           </button>
@@ -372,125 +438,316 @@ export function Layout({ activePage, onPageChange, children }: LayoutProps) {
         </div>
       </motion.aside>
 
-      {/* Mobile Fixed Safe-Area Top Bar (z-20 so Project/Track/Text full-screen pages cover it cleanly) */}
-      <header className="md:hidden fixed top-0 inset-x-0 z-20 pt-[calc(env(safe-area-inset-top)+10px)] bg-white/95 dark:bg-[#120c0c]/95 backdrop-blur-xl border-b border-[#8C271E]/18 dark:border-[#8C271E]/30">
-        <div className="h-12 px-4 flex items-center justify-between">
+      {/* Mobile Spotify-Style Top Bar: [PFP] [Tout | Projets | Sons | Textes] [🔍] */}
+      <header className="md:hidden fixed top-0 inset-x-0 z-20 pt-[calc(env(safe-area-inset-top)+8px)] bg-white/95 dark:bg-[#0e0b0b]/95 backdrop-blur-xl border-b border-slate-200/70 dark:border-white/[0.06]">
+        <div className="h-12 px-3.5 flex items-center gap-2.5">
+          {/* PFP opens Left Slide-Out Sidebar Drawer */}
           <button
             type="button"
-            onClick={() => onPageChange('profile')}
-            aria-label="Mon Profil"
-            title="Mon Profil"
-            className={`rounded-full p-0.5 transition cursor-pointer ${
-              activePage === 'profile' ? 'ring-2 ring-[#8C271E]' : ''
-            }`}
+            onClick={() => setMobileDrawerOpen(true)}
+            aria-label="Ouvrir le menu"
+            title="Menu, Profil & Paramètres"
+            className="rounded-full shrink-0 active:scale-95 transition cursor-pointer"
           >
-            {state.preferences.avatarUrl || cloudUser?.photoURL ? (
+            {avatarSrc ? (
               <img
-                src={state.preferences.avatarUrl || cloudUser?.photoURL || ''}
-                alt="Profil"
+                src={avatarSrc}
+                alt="Menu"
                 className="h-8 w-8 rounded-full object-cover border border-slate-200 dark:border-zinc-700"
               />
             ) : (
               <span className="h-8 w-8 rounded-full bg-[#8C271E] text-white text-[11px] font-bold flex items-center justify-center">
-                {(state.preferences.name || cloudUser?.displayName || cloudUser?.email || 'R')
-                  .slice(0, 2)
-                  .toUpperCase()}
+                {initials}
               </span>
             )}
           </button>
 
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => setSearchOpen(true)}
-              aria-label="Recherche globale"
-              title="Rechercher un son, projet ou parole"
-              className="rounded-xl p-2 text-slate-600 dark:text-zinc-300"
-            >
-              <Search size={16} />
-            </button>
-            <button
-              type="button"
-              onClick={() => onPageChange('docs')}
-              aria-label="Guide & Documentation"
-              title="Guide & Documentation"
-              className={`rounded-xl p-2 transition ${
-                activePage === 'docs'
-                  ? 'bg-[#8C271E] text-white'
-                  : 'text-slate-600 dark:text-zinc-300'
-              }`}
-            >
-              <BookOpen size={16} />
-            </button>
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label="Thème"
-              className="rounded-xl p-2 text-slate-600 dark:text-zinc-300"
-            >
-              {state.preferences.theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
-            </button>
-            <button
-              type="button"
-              onClick={() => onPageChange('settings')}
-              aria-label="Paramètres"
-              title="Paramètres"
-              className={`rounded-xl p-2 transition ${
-                activePage === 'settings'
-                  ? 'bg-[#8C271E] text-white'
-                  : 'text-slate-600 dark:text-zinc-300'
-              }`}
-            >
-              <Settings size={16} />
-            </button>
-          </div>
+          {/* Filter Pills (on Accueil) OR Back to Accueil pill (on full list / overlay pages) */}
+          {activePage === 'dashboard' ? (
+            <div className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {HOME_FILTER_PILLS.map((pill) => {
+                const active = homeFilter === pill.id;
+                return (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    onClick={() => onHomeFilterChange(pill.id)}
+                    className={`rounded-full px-3 py-1.5 text-xs font-semibold shrink-0 transition cursor-pointer ${
+                      active
+                        ? 'bg-[#8C271E] text-white shadow-xs shadow-[#8C271E]/25'
+                        : 'bg-slate-100 dark:bg-white/[0.07] text-slate-700 dark:text-zinc-200'
+                    }`}
+                  >
+                    {pill.label}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="flex-1 min-w-0 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onPageChange('dashboard')}
+                className="inline-flex items-center gap-1 rounded-full bg-slate-100 dark:bg-white/[0.08] px-3 py-1.5 text-xs font-semibold text-slate-800 dark:text-zinc-100 active:scale-95 transition cursor-pointer"
+              >
+                <ChevronLeft size={14} />
+                <span>Accueil</span>
+              </button>
+            </div>
+          )}
+
+          {/* Global Instant Search */}
+          <button
+            type="button"
+            onClick={() => setSearchOpen(true)}
+            aria-label="Rechercher"
+            title="Rechercher un son, projet ou texte"
+            className="h-8 w-8 rounded-full bg-slate-100 dark:bg-white/[0.07] text-slate-600 dark:text-zinc-300 flex items-center justify-center shrink-0 active:scale-95 transition cursor-pointer"
+          >
+            <Search size={15} />
+          </button>
         </div>
       </header>
 
+      {/* Mobile Spotify-Style Slide-Out Left Sidebar Drawer (triggered by tapping PFP) */}
+      <AnimatePresence>
+        {mobileDrawerOpen && (
+          <motion.div
+            key="mobile-pfp-drawer-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            onClick={() => setMobileDrawerOpen(false)}
+            className="md:hidden fixed inset-0 z-[60] bg-black/55 backdrop-blur-xs flex"
+          >
+            <motion.aside
+              key="mobile-pfp-drawer"
+              initial={{ x: '-100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '-100%' }}
+              transition={{ type: 'spring', stiffness: 420, damping: 38, mass: 0.8 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-[280px] max-w-[82vw] h-full bg-white dark:bg-[#130e0e] border-r border-slate-200/80 dark:border-white/10 shadow-2xl flex flex-col justify-between pt-[calc(env(safe-area-inset-top)+16px)] pb-[calc(env(safe-area-inset-bottom)+18px)] px-4"
+            >
+              <div className="space-y-5 overflow-y-auto">
+                {/* Profile Header */}
+                <div className="flex items-start justify-between gap-2 pb-4 border-b border-slate-100 dark:border-white/[0.08]">
+                  <button
+                    type="button"
+                    onClick={() => navigateFromDrawer('profile')}
+                    className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer group"
+                  >
+                    {avatarSrc ? (
+                      <img
+                        src={avatarSrc}
+                        alt={displayName}
+                        className="h-12 w-12 rounded-full object-cover border border-slate-200 dark:border-zinc-700 shrink-0"
+                      />
+                    ) : (
+                      <div className="h-12 w-12 rounded-full bg-[#8C271E] text-white text-sm font-bold flex items-center justify-center shrink-0">
+                        {initials}
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-slate-900 dark:text-zinc-50 truncate">
+                        {displayName}
+                      </p>
+                      <p className="text-[11px] text-[#8C271E] dark:text-[#E56B5F] font-medium">
+                        Voir le profil
+                      </p>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMobileDrawerOpen(false)}
+                    aria-label="Fermer le menu"
+                    className="h-8 w-8 rounded-full bg-slate-100 dark:bg-white/[0.07] text-slate-500 dark:text-zinc-400 flex items-center justify-center shrink-0 cursor-pointer"
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
+
+                {/* Compact Studio Stats */}
+                <div className="grid grid-cols-3 gap-1.5 text-center">
+                  <button
+                    type="button"
+                    onClick={() => navigateFromDrawer('projects')}
+                    className="rounded-xl bg-slate-50 dark:bg-white/[0.04] py-2 px-1 cursor-pointer"
+                  >
+                    <p className="font-mono text-sm font-bold text-slate-900 dark:text-zinc-100">
+                      {projectsCount}
+                    </p>
+                    <p className="text-[10px] text-slate-400">Projets</p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigateFromDrawer('library')}
+                    className="rounded-xl bg-slate-50 dark:bg-white/[0.04] py-2 px-1 cursor-pointer"
+                  >
+                    <p className="font-mono text-sm font-bold text-slate-900 dark:text-zinc-100">
+                      {songGroupsCount}
+                    </p>
+                    <p className="text-[10px] text-slate-400">Sons</p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigateFromDrawer('lyrics')}
+                    className="rounded-xl bg-slate-50 dark:bg-white/[0.04] py-2 px-1 cursor-pointer"
+                  >
+                    <p className="font-mono text-sm font-bold text-slate-900 dark:text-zinc-100">
+                      {lyricsCount}
+                    </p>
+                    <p className="text-[10px] text-slate-400">Textes</p>
+                  </button>
+                </div>
+
+                {/* Navigation Links */}
+                <nav className="space-y-1">
+                  {NAV_ITEMS.map((item) => {
+                    const Icon = item.icon;
+                    const active = activePage === item.id;
+                    const badge = getBadgeCount(item.id);
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => navigateFromDrawer(item.id)}
+                        className={`w-full flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition cursor-pointer ${
+                          active
+                            ? 'bg-[#8C271E] text-white shadow-xs shadow-[#8C271E]/25'
+                            : 'text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/[0.06]'
+                        }`}
+                      >
+                        <span className="flex items-center gap-3">
+                          <Icon size={17} />
+                          <span>{item.label}</span>
+                        </span>
+                        {badge !== null && (
+                          <span
+                            className={`font-mono text-[10px] font-semibold rounded-full px-2 py-0.5 ${
+                              active ? 'bg-white/20 text-white' : 'bg-slate-100 dark:bg-white/[0.08] text-slate-500 dark:text-zinc-400'
+                            }`}
+                          >
+                            {badge}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </nav>
+
+                {/* Google Drive & Sync Controls */}
+                <div className="pt-3 border-t border-slate-100 dark:border-white/[0.08] space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileDrawerOpen(false);
+                      onOpenDriveManager?.();
+                    }}
+                    className="w-full flex items-center justify-between rounded-xl px-3 py-2.5 text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] transition cursor-pointer"
+                  >
+                    <span className="flex items-center gap-3">
+                      <HardDrive size={15} className="text-[#8C271E] dark:text-[#E56B5F]" />
+                      <span>
+                        {driveSources.length === 0
+                          ? 'Connecter un Google Drive'
+                          : `Drives connectés (${driveSources.length})`}
+                      </span>
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={drawerSyncing || autoSyncingDrive}
+                    onClick={() => void handleDrawerSync()}
+                    className="w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] disabled:opacity-50 transition cursor-pointer"
+                  >
+                    <RefreshCw
+                      size={15}
+                      className={
+                        drawerSyncing || autoSyncingDrive
+                          ? 'animate-spin text-[#8C271E] dark:text-[#E56B5F]'
+                          : 'text-[#8C271E] dark:text-[#E56B5F]'
+                      }
+                    />
+                    <span>
+                      {drawerSyncing || autoSyncingDrive
+                        ? 'Synchronisation…'
+                        : 'Synchroniser Google Drive'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Bottom Drawer Actions: Profile, Guide, Theme, Settings */}
+              <div className="pt-3 border-t border-slate-100 dark:border-white/[0.08] space-y-1">
+                <button
+                  type="button"
+                  onClick={() => navigateFromDrawer('profile')}
+                  className={`w-full flex items-center gap-3 rounded-xl px-3 py-2 text-xs font-medium transition cursor-pointer ${
+                    activePage === 'profile'
+                      ? 'bg-[#8C271E]/15 text-[#8C271E] dark:text-[#F08B82]'
+                      : 'text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.06]'
+                  }`}
+                >
+                  <User size={15} />
+                  <span>Mon Profil</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateFromDrawer('docs')}
+                  className={`w-full flex items-center gap-3 rounded-xl px-3 py-2 text-xs font-medium transition cursor-pointer ${
+                    activePage === 'docs'
+                      ? 'bg-[#8C271E]/15 text-[#8C271E] dark:text-[#F08B82]'
+                      : 'text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.06]'
+                  }`}
+                >
+                  <BookOpen size={15} />
+                  <span>Guide & Documentation</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleTheme}
+                  className="w-full flex items-center gap-3 rounded-xl px-3 py-2 text-xs font-medium text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.06] transition cursor-pointer"
+                >
+                  {state.preferences.theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+                  <span>
+                    {state.preferences.theme === 'dark' ? 'Mode clair' : 'Mode sombre'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateFromDrawer('settings')}
+                  className={`w-full flex items-center gap-3 rounded-xl px-3 py-2 text-xs font-medium transition cursor-pointer ${
+                    activePage === 'settings'
+                      ? 'bg-[#8C271E]/15 text-[#8C271E] dark:text-[#F08B82]'
+                      : 'text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.06]'
+                  }`}
+                >
+                  <Settings size={15} />
+                  <span>Paramètres</span>
+                </button>
+              </div>
+            </motion.aside>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Full-Width Standalone Music Main Workspace */}
       <main
-        className={`flex-1 min-w-0 px-3.5 sm:px-7 lg:px-10 pt-[calc(4.75rem+env(safe-area-inset-top))] md:pt-6 max-w-7xl w-full mx-auto ${
-          currentTrack ? 'pb-44 md:pb-28' : 'pb-24 md:pb-10'
+        className={`flex-1 min-w-0 px-3.5 sm:px-7 lg:px-10 pt-[calc(4.15rem+env(safe-area-inset-top))] md:pt-6 max-w-7xl w-full mx-auto ${
+          currentTrack ? 'pb-28 md:pb-28' : 'pb-10 md:pb-10'
         }`}
       >
         {children}
       </main>
 
-      {/* Persistent Global Mini Audio Player */}
+      {/* Persistent Global Mini Audio Player (sits cleanly at the bottom on mobile without bottom nav!) */}
       <MiniAudioPlayer />
 
       {/* Global Search Modal (Ctrl+K) */}
       <GlobalSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
-
-      {/* Mobile Docked 4-Tab Music Bottom Bar (always visible above sub-pages, below maximized player) */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-[45] bg-white/95 dark:bg-[#0e0e11]/95 backdrop-blur-xl border-t border-slate-200/80 dark:border-zinc-800/90 px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] flex items-center justify-around">
-        {NAV_ITEMS.map((item) => {
-          const Icon = item.icon;
-          const active = activePage === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => onPageChange(item.id)}
-              className={`relative flex-1 flex flex-col items-center gap-0.5 rounded-xl py-1.5 text-[10px] font-medium transition-colors duration-100 ${
-                active ? 'text-white' : 'text-slate-400 dark:text-zinc-500'
-              }`}
-            >
-              {active && (
-                <motion.span
-                  layoutId="mobileNavPill"
-                  transition={{ type: 'spring', stiffness: 820, damping: 48, mass: 0.35 }}
-                  className="absolute inset-x-1 inset-y-0 rounded-xl bg-[#8C271E] shadow-xs shadow-[#8C271E]/25"
-                />
-              )}
-              <span className="relative z-10">
-                <Icon size={17} strokeWidth={active ? 2.2 : 1.8} />
-              </span>
-              <span className="relative z-10">{item.mobileLabel}</span>
-            </button>
-          );
-        })}
-      </nav>
 
       {/* Floating Undo Toast */}
       <AnimatePresence>
@@ -500,7 +757,7 @@ export function Layout({ activePage, onPageChange, children }: LayoutProps) {
             initial={{ opacity: 0, y: 18, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 12, scale: 0.96 }}
-            className="fixed bottom-24 md:bottom-6 right-4 md:right-6 z-50 flex items-center gap-3 rounded-2xl bg-[#8C271E] text-white px-4 py-2.5 text-xs font-medium shadow-xl shadow-[#8C271E]/30 border border-white/15"
+            className="fixed bottom-20 md:bottom-6 right-4 md:right-6 z-50 flex items-center gap-3 rounded-2xl bg-[#8C271E] text-white px-4 py-2.5 text-xs font-medium shadow-xl shadow-[#8C271E]/30 border border-white/15"
           >
             <span>{toast.text}</span>
             {toast.undo && (
