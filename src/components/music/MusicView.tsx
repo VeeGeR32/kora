@@ -97,6 +97,7 @@ interface MusicViewProps {
   homeFilter?: HomeFilter;
   onHomeFilterChange?: (next: HomeFilter) => void;
   driveManagerNonce?: number;
+  createProjectNonce?: number;
   onHasActiveSubPageChange?: (hasSub: boolean) => void;
   tabResetRequest?: { page: NavTabKey; nonce: number } | null;
   isSettingsOpen?: boolean;
@@ -113,6 +114,7 @@ export function MusicView({
   homeFilter = 'all',
   onHomeFilterChange,
   driveManagerNonce = 0,
+  createProjectNonce = 0,
   onHasActiveSubPageChange,
   tabResetRequest = null,
   isSettingsOpen = false,
@@ -316,6 +318,10 @@ export function MusicView({
   useEffect(() => {
     if (driveManagerNonce > 0) setPermanentSetupOpen(true);
   }, [driveManagerNonce]);
+
+  useEffect(() => {
+    if (createProjectNonce > 0) setShowNewProj(true);
+  }, [createProjectNonce]);
 
   // Library search / filter / sort / grouping / project filter
   const [libSearch, setLibSearch] = useState('');

@@ -40,6 +40,7 @@ function KoraMusicApp() {
   );
   const [homeFilter, setHomeFilter] = useState<HomeFilter>('all');
   const [driveManagerNonce, setDriveManagerNonce] = useState(0);
+  const [createProjectNonce, setCreateProjectNonce] = useState(0);
   const [hasActiveSubPage, setHasActiveSubPage] = useState(false);
   const [tabResetRequest, setTabResetRequest] = useState<{
     page: AppPage;
@@ -189,6 +190,11 @@ function KoraMusicApp() {
     setTabResetRequest({ page: 'dashboard', nonce: Date.now() });
   }, []);
 
+  const handleCreateProject = useCallback(() => {
+    setActivePageState((cur) => (cur === 'settings' || cur === 'docs' ? 'dashboard' : cur));
+    setCreateProjectNonce((n) => n + 1);
+  }, []);
+
   if (cloudConfigured && !authReady && !offlineSessionReady) {
     return <AppBootSkeleton />;
   }
@@ -205,12 +211,14 @@ function KoraMusicApp() {
       onHomeFilterChange={handleHomeFilterChange}
       hideMobileHeader={activePage !== 'dashboard' || hasActiveSubPage}
       onOpenDriveManager={() => setDriveManagerNonce((n) => n + 1)}
+      onCreateProject={handleCreateProject}
     >
       <MusicView
         subTab={activePage === 'settings' || activePage === 'docs' ? 'dashboard' : activePage}
         homeFilter={homeFilter}
         onHomeFilterChange={handleHomeFilterChange}
         driveManagerNonce={driveManagerNonce}
+        createProjectNonce={createProjectNonce}
         onHasActiveSubPageChange={setHasActiveSubPage}
         isSettingsOpen={activePage === 'settings'}
         onOpenSettings={() => setActivePage('settings')}
