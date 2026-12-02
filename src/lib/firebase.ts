@@ -404,7 +404,7 @@ function sanitizeStateForFirestore(state: AppState): Record<string, unknown> {
   }
   if (p.lastSession && typeof p.lastSession === 'object' && p.lastSession.activeTab) {
     const validTabs = ['today', 'planning', 'studies', 'sport', 'music'] as const;
-    const validMusicSub = ['dashboard', 'library', 'projects', 'lyrics', 'social', 'profile'] as const;
+    const validMusicSub = ['dashboard', 'search', 'library', 'projects', 'lyrics', 'social', 'profile'] as const;
     const validSportSub = ['gym', 'nutrition', 'poids'] as const;
     const validStudiesSub = ['exams', 'cursus', 'docs', 'pronote'] as const;
     const ls = p.lastSession;

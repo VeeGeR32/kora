@@ -10,6 +10,7 @@ import { PublicSharePage } from './components/music/PublicSharePage';
 function sanitizeSavedPage(raw?: string | null): AppPage {
   if (
     raw === 'dashboard' ||
+    raw === 'search' ||
     raw === 'library' ||
     raw === 'projects' ||
     raw === 'lyrics' ||
@@ -41,6 +42,8 @@ function KoraMusicApp() {
   const [homeFilter, setHomeFilter] = useState<HomeFilter>('all');
   const [driveManagerNonce, setDriveManagerNonce] = useState(0);
   const [createProjectNonce, setCreateProjectNonce] = useState(0);
+  const [createLyricsNonce, setCreateLyricsNonce] = useState(0);
+  const [openDrawerNonce, setOpenDrawerNonce] = useState(0);
   const [hasActiveSubPage, setHasActiveSubPage] = useState(false);
   const [tabResetRequest, setTabResetRequest] = useState<{
     page: AppPage;
@@ -195,6 +198,11 @@ function KoraMusicApp() {
     setCreateProjectNonce((n) => n + 1);
   }, []);
 
+  const handleCreateLyricsDoc = useCallback(() => {
+    setActivePageState('lyrics');
+    setCreateLyricsNonce((n) => n + 1);
+  }, []);
+
   if (cloudConfigured && !authReady && !offlineSessionReady) {
     return <AppBootSkeleton />;
   }
@@ -203,6 +211,9 @@ function KoraMusicApp() {
     return <AuthGate />;
   }
 
+  const hasFixedBackButton =
+    hasActiveSubPage || (activePage !== 'dashboard' && activePage !== 'search');
+
   return (
     <Layout
       activePage={activePage}
@@ -210,8 +221,11 @@ function KoraMusicApp() {
       homeFilter={homeFilter}
       onHomeFilterChange={handleHomeFilterChange}
       hideMobileHeader={activePage !== 'dashboard' || hasActiveSubPage}
+      hasFixedBackButton={hasFixedBackButton}
+      openDrawerNonce={openDrawerNonce}
       onOpenDriveManager={() => setDriveManagerNonce((n) => n + 1)}
       onCreateProject={handleCreateProject}
+      onCreateLyricsDoc={handleCreateLyricsDoc}
     >
       <MusicView
         subTab={activePage === 'settings' || activePage === 'docs' ? 'dashboard' : activePage}
@@ -219,6 +233,8 @@ function KoraMusicApp() {
         onHomeFilterChange={handleHomeFilterChange}
         driveManagerNonce={driveManagerNonce}
         createProjectNonce={createProjectNonce}
+        createLyricsNonce={createLyricsNonce}
+        onOpenMobileDrawer={() => setOpenDrawerNonce((n) => n + 1)}
         onHasActiveSubPageChange={setHasActiveSubPage}
         isSettingsOpen={activePage === 'settings'}
         onOpenSettings={() => setActivePage('settings')}

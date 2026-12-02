@@ -34,6 +34,7 @@ import { LinkVersionModal, type LinkVersionModalState } from './LinkVersionModal
 import { ProjectCoverArtwork } from './ProjectCoverArtwork';
 import { TrackCardSkeletonGrid } from '../ui/Skeleton';
 import { HomeShowcase } from './HomeShowcase';
+import { SearchPage } from './SearchPage';
 import type { HomeFilter } from '../Layout';
 
 const LyricsStudio = lazy(() =>
@@ -74,7 +75,7 @@ import {
   resolveTrackRatings,
 } from '../../lib/trackCover';
 
-export type MusicSubTab = 'dashboard' | 'library' | 'projects' | 'lyrics' | 'profile';
+export type MusicSubTab = 'dashboard' | 'search' | 'library' | 'projects' | 'lyrics' | 'profile';
 type NavTabKey = MusicSubTab | 'settings' | 'docs';
 
 interface TabActivityState {
@@ -98,6 +99,8 @@ interface MusicViewProps {
   onHomeFilterChange?: (next: HomeFilter) => void;
   driveManagerNonce?: number;
   createProjectNonce?: number;
+  createLyricsNonce?: number;
+  onOpenMobileDrawer?: () => void;
   onHasActiveSubPageChange?: (hasSub: boolean) => void;
   tabResetRequest?: { page: NavTabKey; nonce: number } | null;
   isSettingsOpen?: boolean;
@@ -115,6 +118,8 @@ export function MusicView({
   onHomeFilterChange,
   driveManagerNonce = 0,
   createProjectNonce = 0,
+  createLyricsNonce = 0,
+  onOpenMobileDrawer,
   onHasActiveSubPageChange,
   tabResetRequest = null,
   isSettingsOpen = false,
@@ -124,6 +129,7 @@ export function MusicView({
 }: MusicViewProps) {
   const {
     state,
+    cloudUser,
     lastCloudSyncAt,
     autoSyncingDrive,
     driveSources,
@@ -322,6 +328,15 @@ export function MusicView({
   useEffect(() => {
     if (createProjectNonce > 0) setShowNewProj(true);
   }, [createProjectNonce]);
+
+  useEffect(() => {
+    if (createLyricsNonce > 0) {
+      const newDocId = addLyricsDoc({ title: 'Nouveau texte' });
+      updateTabStack('lyrics', EMPTY_TAB_STATE);
+      setLyricsReturnContext({ prevSubTab: subTab === 'lyrics' ? 'dashboard' : subTab });
+      setLyricsOpenRequest({ docId: newDocId, nonce: Date.now() });
+    }
+  }, [createLyricsNonce]);
 
   // Library search / filter / sort / grouping / project filter
   const [libSearch, setLibSearch] = useState('');
@@ -972,6 +987,7 @@ export function MusicView({
 
   const [lyricsDocOpen, setLyricsDocOpen] = useState(false);
   const [closeLyricsDocNonce, setCloseLyricsDocNonce] = useState(0);
+  const [returnRootTab, setReturnRootTab] = useState<'dashboard' | 'search'>('dashboard');
 
   const hasActiveSubPage = Boolean(
     isSettingsOpen || isDocsOpen || showNewProj || detailGroup || openProjectId || openPlaylistId
@@ -981,11 +997,11 @@ export function MusicView({
     onHasActiveSubPageChange?.(hasActiveSubPage);
   }, [hasActiveSubPage, onHasActiveSubPageChange]);
 
-  const canGoBack = hasActiveSubPage || subTab !== 'dashboard';
+  const canGoBack = hasActiveSubPage || (subTab !== 'dashboard' && subTab !== 'search');
 
   const handleFixedBack = () => {
     if (isSettingsOpen || isDocsOpen) {
-      onSubTabChange('dashboard');
+      onSubTabChange(returnRootTab);
       return;
     }
     if (showNewProj) {
@@ -1008,8 +1024,8 @@ export function MusicView({
       setCloseLyricsDocNonce((n) => n + 1);
       return;
     }
-    if (subTab !== 'dashboard') {
-      onSubTabChange('dashboard');
+    if (subTab !== 'dashboard' && subTab !== 'search') {
+      onSubTabChange(returnRootTab);
     }
   };
 
@@ -1194,12 +1210,17 @@ export function MusicView({
             setLyricsOpenRequest({ docId: newDocId, nonce: Date.now() });
             onSubTabChange('lyrics');
           }}
-          onShowAllProjects={() => onSubTabChange('projects')}
+          onShowAllProjects={() => {
+            setReturnRootTab('dashboard');
+            onSubTabChange('projects');
+          }}
           onShowAllTracks={(preset) => {
+            setReturnRootTab('dashboard');
             if (preset) setLibFilter(preset);
             onSubTabChange('library');
           }}
           onShowAllLyrics={() => {
+            setReturnRootTab('dashboard');
             setLyricsOpenRequest(null);
             setLyricsReturnContext(null);
             onSubTabChange('lyrics');
@@ -1225,6 +1246,50 @@ export function MusicView({
           }}
           onOpenDriveManager={() => setPermanentSetupOpen(true)}
           onSyncDrive={() => void handleSyncAllDrive(true)}
+        />
+      )}
+
+      {/* ================= TAB 2: DEDICATED SPOTIFY-STYLE SEARCH PAGE ================= */}
+      {subTab === 'search' && (
+        <SearchPage
+          avatarSrc={state.preferences.avatarUrl || cloudUser?.photoURL || ''}
+          initials={(state.preferences.name || cloudUser?.displayName || cloudUser?.email || 'R')
+            .slice(0, 2)
+            .toUpperCase()}
+          projects={state.musicProjects}
+          playlists={playlists}
+          trackGroups={trackGroups}
+          favoriteGroups={favoriteGroups}
+          lyricsDocs={state.lyricsDocs}
+          allTracks={state.musicTracks}
+          currentTrackId={player.currentTrack?.id || null}
+          isPlaying={player.isPlaying}
+          onOpenMobileDrawer={onOpenMobileDrawer}
+          onPlayTrack={(trk) => void player.playTrack(trk, 0)}
+          onTogglePlay={() => player.togglePlay()}
+          onOpenTrack={(grp, tid) => setDetailTarget({ groupKey: grp.groupKey, trackId: tid })}
+          onOpenProject={(projId) => setOpenProjectId(projId)}
+          onOpenPlaylist={(plId) => setOpenPlaylistId(plId)}
+          onOpenLyricsDoc={(docId) => {
+            setLyricsReturnContext({ prevSubTab: 'search' });
+            setLyricsOpenRequest({ docId, nonce: Date.now() });
+            onSubTabChange('lyrics');
+          }}
+          onBrowseAllTracks={(preset) => {
+            setReturnRootTab('search');
+            setLibFilter(preset || 'all');
+            onSubTabChange('library');
+          }}
+          onBrowseAllProjects={() => {
+            setReturnRootTab('search');
+            onSubTabChange('projects');
+          }}
+          onBrowseAllLyrics={() => {
+            setReturnRootTab('search');
+            setLyricsOpenRequest(null);
+            setLyricsReturnContext(null);
+            onSubTabChange('lyrics');
+          }}
         />
       )}
 

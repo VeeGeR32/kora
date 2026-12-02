@@ -6,6 +6,8 @@ import {
   ChevronRight,
   Cloud,
   CloudOff,
+  Disc3,
+  FileText,
   HardDrive,
   Home,
   Moon,
@@ -35,8 +37,11 @@ interface LayoutProps {
   homeFilter: HomeFilter;
   onHomeFilterChange: (next: HomeFilter) => void;
   hideMobileHeader?: boolean;
+  hasFixedBackButton?: boolean;
+  openDrawerNonce?: number;
   onOpenDriveManager?: () => void;
   onCreateProject?: () => void;
+  onCreateLyricsDoc?: () => void;
   children: React.ReactNode;
 }
 
@@ -53,8 +58,11 @@ export function Layout({
   homeFilter,
   onHomeFilterChange,
   hideMobileHeader = false,
+  hasFixedBackButton = false,
+  openDrawerNonce = 0,
   onOpenDriveManager,
   onCreateProject,
+  onCreateLyricsDoc,
   children,
 }: LayoutProps) {
   const {
@@ -76,8 +84,13 @@ export function Layout({
     return window.localStorage.getItem('kora_sidebar_collapsed') === '1';
   });
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [createSheetOpen, setCreateSheetOpen] = useState(false);
   const [drawerSyncing, setDrawerSyncing] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+
+  useEffect(() => {
+    if (openDrawerNonce > 0) setMobileDrawerOpen(true);
+  }, [openDrawerNonce]);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -255,18 +268,28 @@ export function Layout({
 
             <button
               type="button"
-              onClick={() => setSearchOpen(true)}
+              onClick={() => onPageChange('search')}
               title="Rechercher : sons, projets, packs & paroles (Ctrl+K)"
               className={`w-full flex items-center ${
                 sidebarCollapsed ? 'justify-center px-0' : 'justify-between px-3'
-              } rounded-xl py-2.5 text-sm font-medium text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200 hover:bg-slate-100/80 dark:hover:bg-white/[0.06] transition cursor-pointer`}
+              } rounded-xl py-2.5 text-sm font-medium transition cursor-pointer ${
+                activePage === 'search'
+                  ? 'bg-[#8C271E] text-white shadow-sm shadow-[#8C271E]/30'
+                  : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200 hover:bg-slate-100/80 dark:hover:bg-white/[0.06]'
+              }`}
             >
               <span className="flex items-center gap-3 min-w-0">
-                <Search size={17} strokeWidth={1.8} className="shrink-0" />
+                <Search size={17} strokeWidth={activePage === 'search' ? 2.2 : 1.8} className="shrink-0" />
                 {!sidebarCollapsed && <span className="truncate">Rechercher</span>}
               </span>
               {!sidebarCollapsed && (
-                <kbd className="font-mono text-[9.5px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 border border-slate-200/80 dark:border-zinc-700 text-slate-400">
+                <kbd
+                  className={`font-mono text-[9.5px] px-1.5 py-0.5 rounded border ${
+                    activePage === 'search'
+                      ? 'bg-white/15 border-white/25 text-white'
+                      : 'bg-slate-100 dark:bg-zinc-800 border-slate-200/80 dark:border-zinc-700 text-slate-400'
+                  }`}
+                >
                   ⌘K
                 </kbd>
               )}
@@ -274,8 +297,8 @@ export function Layout({
 
             <button
               type="button"
-              onClick={() => onCreateProject?.()}
-              title="Créer un projet ou une playlist"
+              onClick={() => setCreateSheetOpen(true)}
+              title="Créer un projet ou un texte"
               className={`w-full flex items-center ${
                 sidebarCollapsed ? 'justify-center px-0' : 'gap-3 px-3'
               } rounded-xl py-2.5 text-sm font-medium text-slate-600 dark:text-zinc-400 hover:text-[#8C271E] dark:hover:text-[#F08B82] hover:bg-[#8C271E]/6 dark:hover:bg-[#8C271E]/14 transition cursor-pointer`}
@@ -659,8 +682,10 @@ export function Layout({
       {/* Full-Width Standalone Music Main Workspace */}
       <main
         className={`flex-1 min-w-0 px-3.5 sm:px-7 lg:px-10 ${
-          hideMobileHeader
+          hasFixedBackButton
             ? 'pt-[calc(3.5rem+env(safe-area-inset-top))] md:pt-14'
+            : hideMobileHeader
+            ? 'pt-[calc(0.9rem+env(safe-area-inset-top))] md:pt-6'
             : 'pt-[calc(4.15rem+env(safe-area-inset-top))] md:pt-6'
         } max-w-7xl w-full mx-auto ${
           currentTrack ? 'pb-36 md:pb-24' : 'pb-20 md:pb-10'
@@ -679,41 +704,112 @@ export function Layout({
             type="button"
             onClick={() => onPageChange('dashboard')}
             className={`flex-1 flex flex-col items-center justify-center gap-0.5 py-1 text-[10px] font-semibold transition cursor-pointer ${
-              activePage === 'dashboard' && !hideMobileHeader
+              activePage === 'dashboard'
                 ? 'text-[#8C271E] dark:text-[#F08B82]'
                 : 'text-slate-500 dark:text-zinc-400'
             }`}
           >
             <Home
               size={20}
-              strokeWidth={activePage === 'dashboard' && !hideMobileHeader ? 2.3 : 1.8}
+              strokeWidth={activePage === 'dashboard' ? 2.3 : 1.8}
             />
             <span>Accueil</span>
           </button>
 
           <button
             type="button"
-            onClick={() => setSearchOpen(true)}
+            onClick={() => onPageChange('search')}
             className={`flex-1 flex flex-col items-center justify-center gap-0.5 py-1 text-[10px] font-semibold transition cursor-pointer ${
-              searchOpen
+              activePage === 'search'
                 ? 'text-[#8C271E] dark:text-[#F08B82]'
                 : 'text-slate-500 dark:text-zinc-400'
             }`}
           >
-            <Search size={20} strokeWidth={searchOpen ? 2.3 : 1.8} />
+            <Search size={20} strokeWidth={activePage === 'search' ? 2.3 : 1.8} />
             <span>Rechercher</span>
           </button>
 
           <button
             type="button"
-            onClick={() => onCreateProject?.()}
-            className="flex-1 flex flex-col items-center justify-center gap-0.5 py-1 text-[10px] font-semibold text-slate-500 dark:text-zinc-400 active:text-[#8C271E] dark:active:text-[#F08B82] transition cursor-pointer"
+            onClick={() => setCreateSheetOpen(true)}
+            className={`flex-1 flex flex-col items-center justify-center gap-0.5 py-1 text-[10px] font-semibold transition cursor-pointer ${
+              createSheetOpen
+                ? 'text-[#8C271E] dark:text-[#F08B82]'
+                : 'text-slate-500 dark:text-zinc-400'
+            }`}
           >
             <Plus size={21} strokeWidth={2} />
             <span>Créer</span>
           </button>
         </div>
       </nav>
+
+      {/* Spotify-Style "Créer" Action Sheet */}
+      <AnimatePresence>
+        {createSheetOpen && (
+          <motion.div
+            key="create-sheet-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.15 }}
+            onClick={() => setCreateSheetOpen(false)}
+            className="fixed inset-0 z-[62] bg-black/55 backdrop-blur-xs flex items-end md:items-center justify-center p-3 md:p-4"
+          >
+            <motion.div
+              key="create-sheet-panel"
+              initial={{ opacity: 0, y: 24 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 18 }}
+              transition={{ type: 'spring', stiffness: 450, damping: 36 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#191414] border border-slate-200/80 dark:border-white/10 shadow-2xl p-2 mb-[calc(3.75rem+env(safe-area-inset-bottom))] md:mb-0 space-y-1"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setCreateSheetOpen(false);
+                  onCreateProject?.();
+                }}
+                className="w-full flex items-center gap-3.5 rounded-xl px-3.5 py-3 text-left hover:bg-slate-100 dark:hover:bg-white/[0.06] transition cursor-pointer"
+              >
+                <span className="h-11 w-11 rounded-full bg-[#8C271E]/15 text-[#8C271E] dark:text-[#F08B82] flex items-center justify-center shrink-0">
+                  <Disc3 size={20} />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-slate-900 dark:text-white">
+                    Projet ou Playlist
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-zinc-400">
+                    Single, EP, Album, Mixtape ou playlist perso.
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setCreateSheetOpen(false);
+                  onCreateLyricsDoc?.();
+                }}
+                className="w-full flex items-center gap-3.5 rounded-xl px-3.5 py-3 text-left hover:bg-slate-100 dark:hover:bg-white/[0.06] transition cursor-pointer"
+              >
+                <span className="h-11 w-11 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                  <FileText size={19} />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-slate-900 dark:text-white">
+                    Nouveau texte
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-zinc-400">
+                    Écrire un couplet, un refrain ou une idée libre.
+                  </p>
+                </div>
+              </button>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Global Search Modal (Ctrl+K) */}
       <GlobalSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />

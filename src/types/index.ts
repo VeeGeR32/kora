@@ -620,7 +620,7 @@ export interface MusicPlaylist {
 
 export interface LastSessionState {
   activeTab: ActiveTab;
-  musicSubTab?: 'dashboard' | 'library' | 'projects' | 'lyrics' | 'social' | 'profile';
+  musicSubTab?: 'dashboard' | 'search' | 'library' | 'projects' | 'lyrics' | 'social' | 'profile';
   sportSubTab?: 'gym' | 'nutrition' | 'poids';
   studiesSubTab?: 'exams' | 'cursus' | 'docs' | 'pronote';
   openMusicProjectId?: string;
