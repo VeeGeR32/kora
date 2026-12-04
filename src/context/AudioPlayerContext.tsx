@@ -76,6 +76,10 @@ interface AudioPlayerContextValue {
   togglePlay: () => void;
   pause: () => void;
   seek: (sec: number) => void;
+  volume: number;
+  muted: boolean;
+  setVolume: (v: number) => void;
+  toggleMute: () => void;
   setLoop: (v: boolean) => void;
   setRepeatMode: (mode: RepeatMode) => void;
   cycleRepeatMode: () => void;
@@ -100,7 +104,7 @@ interface AudioPlayerContextValue {
   clearPendingOpenProfile: () => void;
   // Rowav Connect (Spotify Connect-style cross-device live playback & remote control)
   localDevice: LocalDeviceInfo;
-  remoteDevice: { id: string; name: string; type: 'mobile' | 'tablet' | 'desktop' } | null;
+  remoteDevice: { id: string; name: string; type: 'mobile' | 'tablet' | 'desktop' | 'tv' } | null;
   isRemotePlayback: boolean;
   transferToThisDevice: () => Promise<void>;
   // Automatic BPM, Key & 4-bar audio analysis
@@ -138,6 +142,40 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
   const [isLoadingTrack, setIsLoadingTrack] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
+  const [volume, setVolumeState] = useState<number>(() => {
+    if (typeof window === 'undefined') return 1;
+    try {
+      const saved = Number(window.localStorage.getItem('rowav_audio_volume_v1'));
+      if (Number.isFinite(saved) && saved >= 0 && saved <= 1) return saved;
+    } catch {
+      // ignore
+    }
+    return 1;
+  });
+  const [muted, setMutedState] = useState(false);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (audio) {
+      audio.volume = volume;
+      audio.muted = muted;
+    }
+  }, [volume, muted]);
+
+  const setVolume = useCallback((next: number) => {
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(next) ? next : 1));
+    setVolumeState(clamped);
+    if (clamped > 0) setMutedState(false);
+    try {
+      window.localStorage.setItem('rowav_audio_volume_v1', String(clamped));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const toggleMute = useCallback(() => {
+    setMutedState((m) => !m);
+  }, []);
   const [repeatMode, setRepeatModeState] = useState<RepeatMode>('off');
   const [shuffle, setShuffle] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -2134,6 +2172,10 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
       togglePlay,
       pause,
       seek,
+      volume,
+      muted,
+      setVolume,
+      toggleMute,
       setLoop,
       setRepeatMode,
       cycleRepeatMode,
@@ -2194,6 +2236,10 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
       togglePlay,
       pause,
       seek,
+      volume,
+      muted,
+      setVolume,
+      toggleMute,
       setLoop,
       setRepeatMode,
       cycleRepeatMode,

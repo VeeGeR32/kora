@@ -14,6 +14,7 @@ import {
   FolderOpen,
   GitBranch,
   GripVertical,
+  Layers,
   Link2,
   ListChecks,
   ListPlus,
@@ -30,6 +31,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Trash2,
+  Unlink,
   Unlock,
   X,
 } from 'lucide-react';
@@ -55,6 +57,10 @@ import { TRACK_STATUS_META } from '../../utils/theme';
 import { ProjectCoverArtwork } from './ProjectCoverArtwork';
 import { ProjectSprintView } from './ProjectSprintView';
 import { QuickNotesPanel } from './QuickNotesPanel';
+import {
+  DRAFT_STATUS_META,
+  REFERENCE_ASPECT_META,
+} from '../../lib/creativeRefs';
 
 interface ProjectAlbumModalProps {
   projectId: string | null;
@@ -62,6 +68,7 @@ interface ProjectAlbumModalProps {
   onClose: () => void;
   onOpenProject?: (projectId: string) => void;
   onOpenProfile?: () => void;
+  onOpenDraft?: (draftId: string) => void;
   onOpenTrackDetails?: (trackId: string) => void;
   onOpenContextMenu?: (
     e: React.MouseEvent,
@@ -120,6 +127,7 @@ export function ProjectAlbumModal({
   onClose,
   onOpenProject,
   onOpenProfile,
+  onOpenDraft,
   onOpenTrackDetails,
   onOpenContextMenu,
   onOpenProjectContextMenu,
@@ -127,6 +135,10 @@ export function ProjectAlbumModal({
   const {
     state,
     cloudUser,
+    musicDrafts,
+    musicReferences,
+    addMusicDraft,
+    linkProjectToDraft,
     updateMusicProject,
     duplicateMusicProject,
     toggleMusicProjectStep,
@@ -177,6 +189,7 @@ export function ProjectAlbumModal({
   const [showAddTrack, setShowAddTrack] = useState(false);
   const [addTrackSearch, setAddTrackSearch] = useState('');
   const [addTrackSort, setAddTrackSort] = useState<'recent' | 'potential' | 'gap'>('potential');
+  const [showLinkDraftPicker, setShowLinkDraftPicker] = useState(false);
   const [showBench, setShowBench] = useState(false);
   const [showEditMeta, setShowEditMeta] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
@@ -927,6 +940,20 @@ export function ProjectAlbumModal({
                     className="h-10 w-10 rounded-full bg-slate-100 dark:bg-zinc-900 hover:bg-slate-200/80 dark:hover:bg-zinc-800 text-slate-800 dark:text-zinc-100 inline-flex items-center justify-center transition cursor-pointer"
                   >
                     <Link2 size={15} />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHapticTick(8);
+                      const newId = duplicateMusicProject(project.id);
+                      if (newId) onOpenProject?.(newId);
+                    }}
+                    title="Dupliquer ce projet (tracklist, packs, TODO & pense-bête)"
+                    aria-label="Dupliquer ce projet"
+                    className="h-10 w-10 rounded-full bg-slate-100 dark:bg-zinc-900 hover:bg-slate-200/80 dark:hover:bg-zinc-800 text-slate-800 dark:text-zinc-100 inline-flex items-center justify-center transition active:scale-95 cursor-pointer"
+                  >
+                    <Copy size={15} />
                   </button>
 
                   <button
@@ -1986,6 +2013,180 @@ export function ProjectAlbumModal({
             </section>
               </>
             )}
+
+            {/* Brouillons rattachés à ce projet */}
+            {(() => {
+              const projectDrafts = musicDrafts.filter(
+                (d) => d.linkedProjectId === project.id
+              );
+              const unlinkedDrafts = musicDrafts.filter(
+                (d) => d.linkedProjectId !== project.id
+              );
+              const refById = new Map(musicReferences.map((r) => [r.id, r]));
+
+              return (
+                <section className="tempo-card rounded-3xl p-4 sm:p-5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Layers size={14} className="text-[#8C271E] dark:text-[#F08B82]" />
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-zinc-200">
+                        Brouillons du projet
+                      </h3>
+                      <span className="font-mono text-[10.5px] text-slate-400">
+                        {projectDrafts.length}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setShowLinkDraftPicker((v) => !v)}
+                        className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-zinc-800 hover:border-[#8C271E]/60 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 dark:text-zinc-300 hover:text-[#8C271E] dark:hover:text-[#F08B82] transition cursor-pointer"
+                      >
+                        <Link2 size={11.5} />
+                        Lier existant
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const newId = addMusicDraft({
+                            title: `Idée · ${project.title}`,
+                            linkedProjectId: project.id,
+                          });
+                          onOpenDraft?.(newId);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-xl bg-[#8C271E] hover:bg-[#A32E24] text-white px-2.5 py-1.5 text-[11px] font-semibold shadow-xs shadow-[#8C271E]/25 transition cursor-pointer"
+                      >
+                        <Plus size={12} />
+                        Nouveau brouillon
+                      </button>
+                    </div>
+                  </div>
+
+                  {showLinkDraftPicker && (
+                    <div className="rounded-2xl border border-slate-200 dark:border-zinc-800 bg-slate-50/80 dark:bg-zinc-950 p-2 space-y-1 max-h-44 overflow-y-auto">
+                      {unlinkedDrafts.length === 0 ? (
+                        <p className="py-2 text-center text-[11px] text-slate-400">
+                          Aucun autre brouillon disponible à rattacher.
+                        </p>
+                      ) : (
+                        unlinkedDrafts.map((d) => (
+                          <button
+                            key={d.id}
+                            type="button"
+                            onClick={() => {
+                              linkProjectToDraft(d.id, project.id);
+                              setShowLinkDraftPicker(false);
+                            }}
+                            className="w-full flex items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs text-slate-700 dark:text-zinc-200 hover:bg-white dark:hover:bg-zinc-800 cursor-pointer"
+                          >
+                            <span className="truncate font-semibold">{d.title}</span>
+                            <span className="text-[10px] text-slate-400 shrink-0">
+                              {DRAFT_STATUS_META[d.status].label} · {d.referenceSlots.length} réf
+                            </span>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  )}
+
+                  {projectDrafts.length === 0 ? (
+                    <p className="text-[11px] text-slate-400 py-1">
+                      Aucun brouillon relié à ce projet pour le moment — prépare tes futurs titres ici avant même de déposer les MP3 sur Drive.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {projectDrafts.map((draft) => {
+                        const linkedGrp = draft.linkedTrackGroupKey
+                          ? allGroups.find((g) => g.groupKey === draft.linkedTrackGroupKey)
+                          : draft.linkedTrackId
+                          ? allGroups.find((g) => g.allTrackIds.includes(draft.linkedTrackId!))
+                          : null;
+
+                        return (
+                          <div
+                            key={draft.id}
+                            className="group rounded-2xl border border-slate-200/75 dark:border-zinc-800/80 bg-white/75 dark:bg-zinc-900/55 p-3 flex items-start justify-between gap-3 hover:border-[#8C271E]/50 transition"
+                          >
+                            <div
+                              role="button"
+                              tabIndex={0}
+                              onClick={() => onOpenDraft?.(draft.id)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') onOpenDraft?.(draft.id);
+                              }}
+                              className="min-w-0 flex-1 space-y-1.5 cursor-pointer"
+                            >
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-xs font-bold text-slate-900 dark:text-zinc-50 group-hover:text-[#8C271E] dark:group-hover:text-[#F08B82] truncate">
+                                  {draft.title}
+                                </span>
+                                <span
+                                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[9.5px] font-semibold ${DRAFT_STATUS_META[draft.status].badgeClass}`}
+                                >
+                                  <span
+                                    className={`h-1.5 w-1.5 rounded-full ${DRAFT_STATUS_META[draft.status].dotClass}`}
+                                  />
+                                  {DRAFT_STATUS_META[draft.status].label}
+                                </span>
+                              </div>
+
+                              {draft.referenceSlots.length > 0 && (
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  {draft.referenceSlots.slice(0, 4).map((slot) => {
+                                    const ref = refById.get(slot.referenceId);
+                                    if (!ref) return null;
+                                    return (
+                                      <span
+                                        key={slot.id}
+                                        className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold max-w-[180px] ${REFERENCE_ASPECT_META[slot.role].chipClass}`}
+                                      >
+                                        <span>{REFERENCE_ASPECT_META[slot.role].shortLabel}:</span>
+                                        <span className="truncate font-normal opacity-90">
+                                          {ref.title}
+                                        </span>
+                                      </span>
+                                    );
+                                  })}
+                                  {draft.referenceSlots.length > 4 && (
+                                    <span className="text-[10px] text-slate-400">
+                                      +{draft.referenceSlots.length - 4}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+
+                              {linkedGrp && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onOpenTrackDetails?.(linkedGrp.latestTrack.id);
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-full bg-[#8C271E]/10 text-[#8C271E] dark:text-[#F08B82] px-2 py-0.5 text-[10px] font-semibold hover:underline cursor-pointer"
+                                >
+                                  <Disc3 size={10} />
+                                  Son lié : {linkedGrp.baseTitle} ({linkedGrp.latestVersionLabel})
+                                </button>
+                              )}
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => linkProjectToDraft(draft.id, null)}
+                              title="Retirer de ce projet"
+                              className="p-1 text-slate-400 hover:text-rose-500 transition cursor-pointer shrink-0"
+                            >
+                              <Unlink size={12.5} />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+              );
+            })()}
           </div>
         </div>
 

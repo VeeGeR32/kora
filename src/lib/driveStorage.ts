@@ -114,6 +114,8 @@ export async function syncStudioBackupToUserDrive(
     playlists: unknown[];
     lyricsFolders: unknown[];
     lyricsDocs: unknown[];
+    musicReferences?: unknown[];
+    musicDrafts?: unknown[];
   },
   firebaseConfig?: FirebaseUserConfig | null,
   explicitUserDriveToken?: string | null

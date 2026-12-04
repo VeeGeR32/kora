@@ -109,7 +109,9 @@ export function SettingsPage({ onOpenProfile }: SettingsPageProps) {
           <div>
             <p className="text-xs font-semibold text-slate-900 dark:text-zinc-100">Apparence</p>
             <p className="text-[11px] text-slate-400 mt-0.5">
-              {state.preferences.theme === 'dark' ? 'Mode sombre actif' : 'Mode clair actif'}
+              {state.preferences.theme === 'dark'
+                ? 'Mode sombre actif · propre à cet appareil'
+                : 'Mode clair actif · propre à cet appareil'}
             </p>
           </div>
           <button

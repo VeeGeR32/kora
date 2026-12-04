@@ -22,9 +22,14 @@ import type {
   LyricsFolder,
   MealEntry,
   MealPreset,
+  MusicDraft,
+  MusicDraftReferenceSlot,
+  MusicDraftStatus,
   MusicPlaylist,
   MusicProject,
+  MusicReference,
   MusicTrack,
+  ReferenceAspect,
   ScheduleEvent,
   SocialTrackItem,
   TaskItem,
@@ -51,6 +56,11 @@ import {
   reconcileProjectTrackVersions,
 } from '../lib/musicVersioning';
 import { createEmptyState, createSeedState } from '../data/seed';
+import {
+  detectReferencePlatform,
+  normalizeUrlInput,
+  parseQuickReferenceInput,
+} from '../lib/creativeRefs';
 import { postSocialAction } from '../lib/socialApi';
 import { uid } from '../utils/dates';
 import {
@@ -230,6 +240,52 @@ interface AppContextValue {
   }) => Promise<{ added: number; updated: number; removed: number }>;
   playlists: MusicPlaylist[];
   likedSocialTracks: SocialTrackItem[];
+  musicReferences: MusicReference[];
+  musicDrafts: MusicDraft[];
+  addMusicReference: (data: {
+    title?: string;
+    url?: string;
+    linkedTrackId?: string;
+    aspects?: ReferenceAspect[];
+    note?: string;
+    linkedTrackGroupKeys?: string[];
+  }) => string;
+  updateMusicReference: (id: string, patch: Partial<MusicReference>) => void;
+  deleteMusicReference: (id: string) => void;
+  toggleReferenceLinkedTrack: (refId: string, groupKey: string) => void;
+  importQuickNotesAsReferences: () => { imported: number; skipped: number };
+  addMusicDraft: (data?: {
+    title?: string;
+    status?: MusicDraftStatus;
+    notes?: string;
+    referenceSlots?: MusicDraftReferenceSlot[];
+    linkedTrackGroupKey?: string;
+    linkedTrackId?: string;
+    linkedProjectId?: string;
+    linkedLyricsId?: string;
+  }) => string;
+  updateMusicDraft: (id: string, patch: Partial<MusicDraft>) => void;
+  deleteMusicDraft: (id: string) => void;
+  addReferenceToDraft: (
+    draftId: string,
+    referenceId: string,
+    role: ReferenceAspect,
+    note?: string
+  ) => void;
+  updateDraftReferenceSlot: (
+    draftId: string,
+    slotId: string,
+    patch: Partial<Omit<MusicDraftReferenceSlot, 'id'>>
+  ) => void;
+  removeReferenceFromDraft: (draftId: string, slotId: string) => void;
+  linkTrackToDraft: (
+    draftId: string,
+    groupKey: string,
+    trackId: string,
+    options?: { renameTrackToDraftTitle?: boolean; setVersionLabel?: string }
+  ) => void;
+  unlinkTrackFromDraft: (draftId: string) => void;
+  linkProjectToDraft: (draftId: string, projectId: string | null) => void;
   createPlaylist: (data: {
     title: string;
     description?: string;
@@ -2282,6 +2338,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             playlists: cur.preferences.lastSession?.playlists || [],
             lyricsFolders: cur.lyricsFolders || [],
             lyricsDocs: cur.lyricsDocs || [],
+            musicReferences: cur.preferences.lastSession?.musicReferences || [],
+            musicDrafts: cur.preferences.lastSession?.musicDrafts || [],
           },
           resolvedFbConfig,
           explicitUserDriveToken
@@ -2364,6 +2422,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     state.lyricsFolders,
     state.musicProjects,
     state.preferences.lastSession?.playlists,
+    state.preferences.lastSession?.musicReferences,
+    state.preferences.lastSession?.musicDrafts,
   ]);
 
   const playlists = useMemo<MusicPlaylist[]>(
@@ -2374,6 +2434,754 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const likedSocialTracks = useMemo<SocialTrackItem[]>(
     () => state.preferences.lastSession?.likedSocialTracks || [],
     [state.preferences.lastSession?.likedSocialTracks]
+  );
+
+  const musicReferences = useMemo<MusicReference[]>(
+    () => state.preferences.lastSession?.musicReferences || [],
+    [state.preferences.lastSession?.musicReferences]
+  );
+
+  const musicDrafts = useMemo<MusicDraft[]>(
+    () => state.preferences.lastSession?.musicDrafts || [],
+    [state.preferences.lastSession?.musicDrafts]
+  );
+
+  const addMusicReference = useCallback(
+    (data: {
+      title?: string;
+      url?: string;
+      linkedTrackId?: string;
+      aspects?: ReferenceAspect[];
+      note?: string;
+      linkedTrackGroupKeys?: string[];
+    }) => {
+      const id = uid('ref');
+      const nowIso = new Date().toISOString();
+      const normalizedUrl = normalizeUrlInput(data.url);
+      const rawTitle = (data.title || '').trim();
+      const parsedFromTitle =
+        !normalizedUrl && rawTitle
+          ? parseQuickReferenceInput(rawTitle, data.linkedTrackId)
+          : null;
+
+      const finalUrl = normalizedUrl || parsedFromTitle?.url;
+      const finalPlatform = detectReferencePlatform(finalUrl, data.linkedTrackId);
+      const explicitAspects = (data.aspects || []).filter(Boolean);
+      const finalAspects: ReferenceAspect[] =
+        explicitAspects.length > 0
+          ? Array.from(new Set(explicitAspects))
+          : parsedFromTitle?.aspects && parsedFromTitle.aspects.length > 0
+          ? parsedFromTitle.aspects
+          : finalPlatform === 'text'
+          ? ['idee']
+          : [];
+
+      const fallbackTrack = data.linkedTrackId
+        ? latestStateRef.current.musicTracks.find((t) => t.id === data.linkedTrackId)
+        : null;
+      const finalTitle =
+        (parsedFromTitle ? parsedFromTitle.title : rawTitle) ||
+        fallbackTrack?.manualGroupTitle ||
+        fallbackTrack?.title ||
+        (finalUrl ? finalUrl.replace(/^https?:\/\/(www\.)?/i, '').slice(0, 60) : 'Nouvelle référence');
+
+      const finalNote = (data.note || '').trim() || parsedFromTitle?.note || undefined;
+
+      const newRef: MusicReference = {
+        id,
+        title: finalTitle,
+        url: finalUrl,
+        platform: finalPlatform,
+        linkedTrackId: data.linkedTrackId || undefined,
+        aspects: finalAspects,
+        note: finalNote,
+        linkedTrackGroupKeys:
+          data.linkedTrackGroupKeys && data.linkedTrackGroupKeys.length > 0
+            ? Array.from(new Set(data.linkedTrackGroupKeys))
+            : undefined,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+
+      setState((prev) => {
+        const curSession: LastSessionState = prev.preferences.lastSession || {
+          activeTab: 'music',
+          savedAt: Date.now(),
+        };
+        const curRefs = curSession.musicReferences || [];
+        return {
+          ...prev,
+          updatedAt: Math.max(Date.now(), (prev.updatedAt || 0) + 1),
+          preferences: {
+            ...prev.preferences,
+            lastSession: {
+              ...curSession,
+              musicReferences: [newRef, ...curRefs],
+              savedAt: Date.now(),
+            },
+          },
+        };
+      });
+      notify('Référence ajoutée au dossier ✓');
+      return id;
+    },
+    [notify]
+  );
+
+  const updateMusicReference = useCallback(
+    (id: string, patch: Partial<MusicReference>) => {
+      setState((prev) => {
+        const curSession: LastSessionState = prev.preferences.lastSession || {
+          activeTab: 'music',
+          savedAt: Date.now(),
+        };
+        const curRefs = curSession.musicReferences || [];
+        if (!curRefs.some((r) => r.id === id)) return prev;
+        return {
+          ...prev,
+          updatedAt: Math.max(Date.now(), (prev.updatedAt || 0) + 1),
+          preferences: {
+            ...prev.preferences,
+            lastSession: {
+              ...curSession,
+              musicReferences: curRefs.map((r) => {
+                if (r.id !== id) return r;
+                const nextUrl =
+                  'url' in patch ? normalizeUrlInput(patch.url) : r.url;
+                const nextLinkedTrackId =
+                  'linkedTrackId' in patch
+                    ? patch.linkedTrackId || undefined
+                    : r.linkedTrackId;
+                return {
+                  ...r,
+                  ...patch,
+                  url: nextUrl,
+                  linkedTrackId: nextLinkedTrackId,
+                  platform: detectReferencePlatform(nextUrl, nextLinkedTrackId),
+                  title:
+                    'title' in patch
+                      ? (patch.title || '').trim() || r.title
+                      : r.title,
+                  note:
+                    'note' in patch
+                      ? (patch.note || '').trim() || undefined
+                      : r.note,
+                  updatedAt: new Date().toISOString(),
+                };
+              }),
+              savedAt: Date.now(),
+            },
+          },
+        };
+      });
+    },
+    []
+  );
+
+  const deleteMusicReference = useCallback(
+    (id: string) => {
+      const snapshot = latestStateRef.current.preferences.lastSession;
+      const target = snapshot?.musicReferences?.find((r) => r.id === id);
+      if (!target) return;
+      const prevRefs = snapshot?.musicReferences || [];
+      const prevDrafts = snapshot?.musicDrafts || [];
+
+      setState((prev) => {
+        const curSession: LastSessionState = prev.preferences.lastSession || {
+          activeTab: 'music',
+          savedAt: Date.now(),
+        };
+        const curRefs = curSession.musicReferences || [];
+        const curDrafts = curSession.musicDrafts || [];
+        return {
+          ...prev,
+          updatedAt: Math.max(Date.now(), (prev.updatedAt || 0) + 1),
+          preferences: {
+            ...prev.preferences,
+            lastSession: {
+              ...curSession,
+              musicReferences: curRefs.filter((r) => r.id !== id),
+              musicDrafts: curDrafts.map((d) =>
+                d.referenceSlots.some((s) => s.referenceId === id)
+                  ? {
+                      ...d,
+                      referenceSlots: d.referenceSlots.filter((s) => s.referenceId !== id),
+                      updatedAt: new Date().toISOString(),
+                    }
+                  : d
+              ),
+              savedAt: Date.now(),
+            },
+          },
+        };
+      });
+
+      notify(`Référence « ${target.title.slice(0, 32)} » supprimée`, () => {
+        setState((prev) => {
+          const curSession: LastSessionState = prev.preferences.lastSession || {
+            activeTab: 'music',
+            savedAt: Date.now(),
+          };
+          return {
+            ...prev,
+            updatedAt: Math.max(Date.now(), (prev.updatedAt || 0) + 1),
+            preferences: {
+              ...prev.preferences,
+              lastSession: {
+                ...curSession,
+                musicReferences: prevRefs,
+                musicDrafts: prevDrafts,
+                savedAt: Date.now(),
+              },
+            },
+          };
+        });
+      });
+    },
+    [notify]
+  );
+
+  const toggleReferenceLinkedTrack = useCallback(
+    (refId: string, groupKey: string) => {
+      const cleanKey = (groupKey || '').trim();
+      if (!cleanKey) return;
+      setState((prev) => {
+        const curSession: LastSessionState = prev.preferences.lastSession || {
+          activeTab: 'music',
+          savedAt: Date.now(),
+        };
+        const curRefs = curSession.musicReferences || [];
+        if (!curRefs.some((r) => r.id === refId)) return prev;
+        return {
+          ...prev,
+          updatedAt: Math.max(Date.now(), (prev.updatedAt || 0) + 1),
+          preferences: {
+            ...prev.preferences,
+            lastSession: {
+              ...curSession,
+              musicReferences: curRefs.map((r) => {
+                if (r.id !== refId) return r;
+                const existing = r.linkedTrackGroupKeys || [];
+                const nextKeys = existing.includes(cleanKey)
+                  ? existing.filter((k) => k !== cleanKey)
+                  : [...existing, cleanKey];
+                return {
+                  ...r,
+                  linkedTrackGroupKeys: nextKeys.length > 0 ? nextKeys : undefined,
+                  updatedAt: new Date().toISOString(),
+                };
+              }),
+              savedAt: Date.now(),
+            },
+          },
+        };
+      });
+    },
+    []
+  );
+
+  const importQuickNotesAsReferences = useCallback(() => {
+    const cur = latestStateRef.current;
+    const existingRefs = cur.preferences.lastSession?.musicReferences || [];
+    const existingSourceIds = new Set(
+      existingRefs.map((r) => r.sourceQuickNoteId).filter(Boolean)
+    );
+    const groups = groupMusicTracks(cur.musicTracks);
+    const trackById = new Map(cur.musicTracks.map((t) => [t.id, t]));
+    const newRefs: MusicReference[] = [];
+    let skipped = 0;
+
+    const pushNote = (
+      sourceKey: string,
+      text: string,
+      linkedTrackId?: string,
+      createdAt?: string,
+      attachGroupKey?: string
+    ) => {
+      if (existingSourceIds.has(sourceKey)) {
+        skipped += 1;
+        return;
+      }
+      existingSourceIds.add(sourceKey);
+      const refTrack = linkedTrackId ? trackById.get(linkedTrackId) : undefined;
+      const refGroup = refTrack
+        ? groups.find((g) => g.allTrackIds.includes(refTrack.id))
+        : undefined;
+      const parsed = parseQuickReferenceInput(
+        text,
+        linkedTrackId,
+        refGroup?.baseTitle || refTrack?.manualGroupTitle || refTrack?.title
+      );
+      const nowIso = createdAt || new Date().toISOString();
+      newRefs.push({
+        id: uid('ref'),
+        title: parsed.title,
+        url: parsed.url,
+        platform: parsed.platform,
+        linkedTrackId: linkedTrackId || undefined,
+        aspects: parsed.aspects,
+        note: parsed.note,
+        linkedTrackGroupKeys: attachGroupKey ? [attachGroupKey] : undefined,
+        sourceQuickNoteId: sourceKey,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      });
+    };
+
+    for (const proj of cur.musicProjects) {
+      for (const note of proj.quickNotes || []) {
+        pushNote(`proj:${proj.id}:${note.id}`, note.text, note.linkedTrackId, note.createdAt);
+      }
+    }
+
+    for (const grp of groups) {
+      for (const trkId of grp.allTrackIds) {
+        const trk = trackById.get(trkId);
+        if (!trk?.quickNotes?.length) continue;
+        for (const note of trk.quickNotes) {
+          pushNote(
+            `trk:${trk.id}:${note.id}`,
+            note.text,
+            note.linkedTrackId,
+            note.createdAt,
+            grp.groupKey
+          );
+        }
+      }
+    }
+
+    if (newRefs.length > 0) {
+      setState((prev) => {
+        const curSession: LastSessionState = prev.preferences.lastSession || {
+          activeTab: 'music',
+          savedAt: Date.now(),
+        };
+        const curRefs = curSession.musicReferences || [];
+        return {
+          ...prev,
+          updatedAt: Math.max(Date.now(), (prev.updatedAt || 0) + 1),
+          preferences: {
+            ...prev.preferences,
+            lastSession: {
+              ...curSession,
+              musicReferences: [...newRefs, ...curRefs],
+              savedAt: Date.now(),
+            },
+          },
+        };
+      });
+      notify(
+        `${newRefs.length} référence${newRefs.length > 1 ? 's' : ''} importée${
+          newRefs.length > 1 ? 's' : ''
+        } depuis tes Pense-bête ✓`
+      );
+    } else {
+      notify('Tous tes Pense-bête sont déjà importés dans Références.');
+    }
+
+    return { imported: newRefs.length, skipped };
+  }, [notify]);
+
+  const addMusicDraft = useCallback(
+    (data?: {
+      title?: string;
+      status?: MusicDraftStatus;
+      notes?: string;
+      referenceSlots?: MusicDraftReferenceSlot[];
+      linkedTrackGroupKey?: string;
+      linkedTrackId?: string;
+      linkedProjectId?: string;
+      linkedLyricsId?: string;
+    }) => {
+      const id = uid('draft');
+      const nowIso = new Date().toISOString();
+      const newDraft: MusicDraft = {
+        id,
+        title: (data?.title || '').trim() || 'Nouveau brouillon',
+        status: data?.status || 'idee',
+        notes: (data?.notes || '').trim() || undefined,
+        referenceSlots: data?.referenceSlots || [],
+        linkedTrackGroupKey: data?.linkedTrackGroupKey || undefined,
+        linkedTrackId: data?.linkedTrackId || undefined,
+        linkedProjectId: data?.linkedProjectId || undefined,
+        linkedLyricsId: data?.linkedLyricsId || undefined,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      setState((prev) => {
+        const curSession: LastSessionState = prev.preferences.lastSession || {
+          activeTab: 'music',
+          savedAt: Date.now(),
+        };
+        const curDrafts = curSession.musicDrafts || [];
+        return {
+          ...prev,
+          updatedAt: Math.max(Date.now(), (prev.updatedAt || 0) + 1),
+          preferences: {
+            ...prev.preferences,
+            lastSession: {
+              ...curSession,
+              musicDrafts: [newDraft, ...curDrafts],
+              savedAt: Date.now(),
+            },
+          },
+        };
+      });
+      notify(`Brouillon « ${newDraft.title} » créé`);
+      return id;
+    },
+    [notify]
+  );
+
+  const updateMusicDraft = useCallback(
+    (id: string, patch: Partial<MusicDraft>) => {
+      setState((prev) => {
+        const curSession: LastSessionState = prev.preferences.lastSession || {
+          activeTab: 'music',
+          savedAt: Date.now(),
+        };
+        const curDrafts = curSession.musicDrafts || [];
+        if (!curDrafts.some((d) => d.id === id)) return prev;
+        return {
+          ...prev,
+          updatedAt: Math.max(Date.now(), (prev.updatedAt || 0) + 1),
+          preferences: {
+            ...prev.preferences,
+            lastSession: {
+              ...curSession,
+              musicDrafts: curDrafts.map((d) =>
+                d.id === id
+                  ? {
+                      ...d,
+                      ...patch,
+                      title:
+                        'title' in patch
+                          ? (patch.title || '').trim() || d.title
+                          : d.title,
+                      notes:
+                        'notes' in patch
+                          ? (patch.notes || '').trim() || undefined
+                          : d.notes,
+                      updatedAt: new Date().toISOString(),
+                    }
+                  : d
+              ),
+              savedAt: Date.now(),
+            },
+          },
+        };
+      });
+    },
+    []
+  );
+
+  const deleteMusicDraft = useCallback(
+    (id: string) => {
+      const snapshot = latestStateRef.current.preferences.lastSession;
+      const prevDrafts = snapshot?.musicDrafts || [];
+      const target = prevDrafts.find((d) => d.id === id);
+      if (!target) return;
+
+      setState((prev) => {
+        const curSession: LastSessionState = prev.preferences.lastSession || {
+          activeTab: 'music',
+          savedAt: Date.now(),
+        };
+        const curDrafts = curSession.musicDrafts || [];
+        return {
+          ...prev,
+          updatedAt: Math.max(Date.now(), (prev.updatedAt || 0) + 1),
+          preferences: {
+            ...prev.preferences,
+            lastSession: {
+              ...curSession,
+              musicDrafts: curDrafts.filter((d) => d.id !== id),
+              savedAt: Date.now(),
+            },
+          },
+        };
+      });
+
+      notify(`Brouillon « ${target.title} » supprimé`, () => {
+        setState((prev) => {
+          const curSession: LastSessionState = prev.preferences.lastSession || {
+            activeTab: 'music',
+            savedAt: Date.now(),
+          };
+          return {
+            ...prev,
+            updatedAt: Math.max(Date.now(), (prev.updatedAt || 0) + 1),
+            preferences: {
+              ...prev.preferences,
+              lastSession: {
+                ...curSession,
+                musicDrafts: prevDrafts,
+                savedAt: Date.now(),
+              },
+            },
+          };
+        });
+      });
+    },
+    [notify]
+  );
+
+  const addReferenceToDraft = useCallback(
+    (draftId: string, referenceId: string, role: ReferenceAspect, note?: string) => {
+      const slot: MusicDraftReferenceSlot = {
+        id: uid('dslot'),
+        referenceId,
+        role,
+        note: (note || '').trim() || undefined,
+      };
+      setState((prev) => {
+        const curSession: LastSessionState = prev.preferences.lastSession || {
+          activeTab: 'music',
+          savedAt: Date.now(),
+        };
+        const curDrafts = curSession.musicDrafts || [];
+        if (!curDrafts.some((d) => d.id === draftId)) return prev;
+        return {
+          ...prev,
+          updatedAt: Math.max(Date.now(), (prev.updatedAt || 0) + 1),
+          preferences: {
+            ...prev.preferences,
+            lastSession: {
+              ...curSession,
+              musicDrafts: curDrafts.map((d) =>
+                d.id === draftId
+                  ? {
+                      ...d,
+                      referenceSlots: [...d.referenceSlots, slot],
+                      updatedAt: new Date().toISOString(),
+                    }
+                  : d
+              ),
+              savedAt: Date.now(),
+            },
+          },
+        };
+      });
+    },
+    []
+  );
+
+  const updateDraftReferenceSlot = useCallback(
+    (
+      draftId: string,
+      slotId: string,
+      patch: Partial<Omit<MusicDraftReferenceSlot, 'id'>>
+    ) => {
+      setState((prev) => {
+        const curSession: LastSessionState = prev.preferences.lastSession || {
+          activeTab: 'music',
+          savedAt: Date.now(),
+        };
+        const curDrafts = curSession.musicDrafts || [];
+        if (!curDrafts.some((d) => d.id === draftId)) return prev;
+        return {
+          ...prev,
+          updatedAt: Math.max(Date.now(), (prev.updatedAt || 0) + 1),
+          preferences: {
+            ...prev.preferences,
+            lastSession: {
+              ...curSession,
+              musicDrafts: curDrafts.map((d) =>
+                d.id === draftId
+                  ? {
+                      ...d,
+                      referenceSlots: d.referenceSlots.map((s) =>
+                        s.id === slotId
+                          ? {
+                              ...s,
+                              ...patch,
+                              note:
+                                'note' in patch
+                                  ? (patch.note || '').trim() || undefined
+                                  : s.note,
+                            }
+                          : s
+                      ),
+                      updatedAt: new Date().toISOString(),
+                    }
+                  : d
+              ),
+              savedAt: Date.now(),
+            },
+          },
+        };
+      });
+    },
+    []
+  );
+
+  const removeReferenceFromDraft = useCallback((draftId: string, slotId: string) => {
+    setState((prev) => {
+      const curSession: LastSessionState = prev.preferences.lastSession || {
+        activeTab: 'music',
+        savedAt: Date.now(),
+      };
+      const curDrafts = curSession.musicDrafts || [];
+      if (!curDrafts.some((d) => d.id === draftId)) return prev;
+      return {
+        ...prev,
+        updatedAt: Math.max(Date.now(), (prev.updatedAt || 0) + 1),
+        preferences: {
+          ...prev.preferences,
+          lastSession: {
+            ...curSession,
+            musicDrafts: curDrafts.map((d) =>
+              d.id === draftId
+                ? {
+                    ...d,
+                    referenceSlots: d.referenceSlots.filter((s) => s.id !== slotId),
+                    updatedAt: new Date().toISOString(),
+                  }
+                : d
+            ),
+            savedAt: Date.now(),
+          },
+        },
+      };
+    });
+  }, []);
+
+  const linkTrackToDraft = useCallback(
+    (
+      draftId: string,
+      groupKey: string,
+      trackId: string,
+      options?: { renameTrackToDraftTitle?: boolean; setVersionLabel?: string }
+    ) => {
+      setState((prev) => {
+        const curSession: LastSessionState = prev.preferences.lastSession || {
+          activeTab: 'music',
+          savedAt: Date.now(),
+        };
+        const curDrafts = curSession.musicDrafts || [];
+        const targetDraft = curDrafts.find((d) => d.id === draftId);
+        if (!targetDraft) return prev;
+
+        // Note: intentionally preserves targetDraft.status untouched!
+        const nextDrafts = curDrafts.map((d) =>
+          d.id === draftId
+            ? {
+                ...d,
+                linkedTrackGroupKey: groupKey,
+                linkedTrackId: trackId,
+                updatedAt: new Date().toISOString(),
+              }
+            : d
+        );
+
+        let nextTracks = prev.musicTracks;
+        if (options?.renameTrackToDraftTitle || options?.setVersionLabel) {
+          const groups = groupMusicTracks(prev.musicTracks);
+          const matchedGroup = groups.find(
+            (g) => g.groupKey === groupKey || g.allTrackIds.includes(trackId)
+          );
+          const groupTrackIds = new Set(matchedGroup?.allTrackIds || [trackId]);
+          const cleanVersionLabel = options?.setVersionLabel?.trim();
+          nextTracks = prev.musicTracks.map((t) => {
+            if (!groupTrackIds.has(t.id)) return t;
+            const updated: MusicTrack = { ...t };
+            if (options?.renameTrackToDraftTitle && targetDraft.title.trim()) {
+              updated.manualGroupTitle = targetDraft.title.trim();
+            }
+            if (cleanVersionLabel && t.id === trackId) {
+              updated.manualVersionLabel = cleanVersionLabel;
+            }
+            return updated;
+          });
+        }
+
+        return {
+          ...prev,
+          musicTracks: nextTracks,
+          updatedAt: Math.max(Date.now(), (prev.updatedAt || 0) + 1),
+          preferences: {
+            ...prev.preferences,
+            lastSession: {
+              ...curSession,
+              musicDrafts: nextDrafts,
+              savedAt: Date.now(),
+            },
+          },
+        };
+      });
+      notify('Son connecté au brouillon ✓');
+    },
+    [notify]
+  );
+
+  const unlinkTrackFromDraft = useCallback(
+    (draftId: string) => {
+      setState((prev) => {
+        const curSession: LastSessionState = prev.preferences.lastSession || {
+          activeTab: 'music',
+          savedAt: Date.now(),
+        };
+        const curDrafts = curSession.musicDrafts || [];
+        if (!curDrafts.some((d) => d.id === draftId)) return prev;
+        return {
+          ...prev,
+          updatedAt: Math.max(Date.now(), (prev.updatedAt || 0) + 1),
+          preferences: {
+            ...prev.preferences,
+            lastSession: {
+              ...curSession,
+              musicDrafts: curDrafts.map((d) =>
+                d.id === draftId
+                  ? {
+                      ...d,
+                      linkedTrackGroupKey: undefined,
+                      linkedTrackId: undefined,
+                      updatedAt: new Date().toISOString(),
+                    }
+                  : d
+              ),
+              savedAt: Date.now(),
+            },
+          },
+        };
+      });
+      notify('Son délié du brouillon');
+    },
+    [notify]
+  );
+
+  const linkProjectToDraft = useCallback(
+    (draftId: string, projectId: string | null) => {
+      setState((prev) => {
+        const curSession: LastSessionState = prev.preferences.lastSession || {
+          activeTab: 'music',
+          savedAt: Date.now(),
+        };
+        const curDrafts = curSession.musicDrafts || [];
+        if (!curDrafts.some((d) => d.id === draftId)) return prev;
+        return {
+          ...prev,
+          updatedAt: Math.max(Date.now(), (prev.updatedAt || 0) + 1),
+          preferences: {
+            ...prev.preferences,
+            lastSession: {
+              ...curSession,
+              musicDrafts: curDrafts.map((d) =>
+                d.id === draftId
+                  ? {
+                      ...d,
+                      linkedProjectId: projectId || undefined,
+                      updatedAt: new Date().toISOString(),
+                    }
+                  : d
+              ),
+              savedAt: Date.now(),
+            },
+          },
+        };
+      });
+    },
+    []
   );
 
   const createPlaylist = useCallback(
@@ -4102,6 +4910,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         syncAllConnectedDrives,
         playlists,
         likedSocialTracks,
+        musicReferences,
+        musicDrafts,
+        addMusicReference,
+        updateMusicReference,
+        deleteMusicReference,
+        toggleReferenceLinkedTrack,
+        importQuickNotesAsReferences,
+        addMusicDraft,
+        updateMusicDraft,
+        deleteMusicDraft,
+        addReferenceToDraft,
+        updateDraftReferenceSlot,
+        removeReferenceFromDraft,
+        linkTrackToDraft,
+        unlinkTrackFromDraft,
+        linkProjectToDraft,
         createPlaylist,
         updatePlaylist,
         deletePlaylist,

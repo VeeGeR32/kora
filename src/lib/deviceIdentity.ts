@@ -1,4 +1,6 @@
-export type DeviceKind = 'mobile' | 'tablet' | 'desktop';
+import { detectTvPlatformName, isSmartTvUserAgent, isTvUrlLocation } from './tvMode';
+
+export type DeviceKind = 'mobile' | 'tablet' | 'desktop' | 'tv';
 
 export interface LocalDeviceInfo {
   id: string;
@@ -11,6 +13,9 @@ const TAB_DEVICE_ID_KEY = 'rowav_connect_tab_device_id_v1';
 function detectDeviceMeta(): { name: string; type: DeviceKind } {
   if (typeof navigator === 'undefined') {
     return { name: 'Appareil Rodwav', type: 'desktop' };
+  }
+  if (isSmartTvUserAgent() || isTvUrlLocation()) {
+    return { name: detectTvPlatformName(), type: 'tv' };
   }
   const ua = navigator.userAgent || '';
   const platform =
@@ -33,6 +38,27 @@ function detectDeviceMeta(): { name: string; type: DeviceKind } {
 }
 
 let cachedDevice: LocalDeviceInfo | null = null;
+
+export function setLocalDeviceTvOverride(isTv: boolean): void {
+  if (!cachedDevice) {
+    getLocalDeviceInfo();
+  }
+  if (!cachedDevice) return;
+  if (isTv) {
+    cachedDevice = {
+      ...cachedDevice,
+      name: detectTvPlatformName(),
+      type: 'tv',
+    };
+  } else {
+    const meta = detectDeviceMeta();
+    cachedDevice = {
+      ...cachedDevice,
+      name: meta.name,
+      type: meta.type,
+    };
+  }
+}
 
 /**
  * Uses `sessionStorage` so each browser tab has its own unique Connect identity

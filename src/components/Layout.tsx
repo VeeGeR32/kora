@@ -10,11 +10,13 @@ import {
   FileText,
   HardDrive,
   Home,
+  Layers,
   Moon,
   Plus,
   RefreshCw,
   Search,
   Settings,
+  Sparkles,
   Sun,
   Tv,
   Undo2,
@@ -44,6 +46,8 @@ interface LayoutProps {
   onOpenDriveManager?: () => void;
   onCreateProject?: () => void;
   onCreateLyricsDoc?: () => void;
+  onCreateReference?: () => void;
+  onCreateDraft?: () => void;
   onEnterTvMode?: () => void;
   children: React.ReactNode;
 }
@@ -57,6 +61,8 @@ export function Layout({
   onOpenDriveManager,
   onCreateProject,
   onCreateLyricsDoc,
+  onCreateReference,
+  onCreateDraft,
   onEnterTvMode,
   children,
 }: LayoutProps) {
@@ -419,8 +425,24 @@ export function Layout({
 
             <button
               type="button"
+              onClick={() => onPageChange('inspis')}
+              title={sidebarCollapsed ? 'Inspis & Brouillons' : 'Dossier Références & Brouillons'}
+              className={`w-full flex items-center ${
+                sidebarCollapsed ? 'justify-center px-0' : 'gap-3 px-3'
+              } rounded-xl py-2.5 text-sm font-medium transition cursor-pointer ${
+                activePage === 'inspis'
+                  ? 'bg-[#8C271E] text-white shadow-sm shadow-[#8C271E]/30'
+                  : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200 hover:bg-[#8C271E]/6 dark:hover:bg-[#8C271E]/12'
+              }`}
+            >
+              <Sparkles size={17} strokeWidth={activePage === 'inspis' ? 2.2 : 1.8} />
+              {!sidebarCollapsed && <span>Inspis</span>}
+            </button>
+
+            <button
+              type="button"
               onClick={() => setCreateSheetOpen(true)}
-              title="Créer un projet ou un texte"
+              title="Créer un projet, un texte, une référence ou un brouillon"
               className={`w-full flex items-center ${
                 sidebarCollapsed ? 'justify-center px-0' : 'gap-3 px-3'
               } rounded-xl py-2.5 text-sm font-medium text-slate-600 dark:text-zinc-400 hover:text-[#8C271E] dark:hover:text-[#F08B82] hover:bg-[#8C271E]/6 dark:hover:bg-[#8C271E]/14 transition cursor-pointer`}
@@ -742,6 +764,24 @@ export function Layout({
                   </div>
                 </div>
 
+                {/* Sidebar Mobile Shortcut: Inspis & Brouillons */}
+                <div className="space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => navigateFromDrawer('inspis')}
+                    className={`w-full flex items-center justify-between rounded-xl px-3 py-2.5 text-xs font-semibold transition cursor-pointer ${
+                      activePage === 'inspis'
+                        ? 'bg-[#8C271E]/15 text-[#8C271E] dark:text-[#F08B82]'
+                        : 'text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/[0.06]'
+                    }`}
+                  >
+                    <span className="flex items-center gap-3">
+                      <Sparkles size={15} className="text-[#8C271E] dark:text-[#E56B5F]" />
+                      <span>Inspis & Brouillons</span>
+                    </span>
+                  </button>
+                </div>
+
                 {/* Google Drive & Sync Controls */}
                 <div className="space-y-1">
                   <button
@@ -976,6 +1016,48 @@ export function Layout({
                   </p>
                   <p className="text-xs text-slate-500 dark:text-zinc-400">
                     Écrire un couplet, un refrain ou une idée libre.
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setCreateSheetOpen(false);
+                  onCreateReference?.();
+                }}
+                className="w-full flex items-center gap-3.5 rounded-xl px-3.5 py-3 text-left hover:bg-slate-100 dark:hover:bg-white/[0.06] transition cursor-pointer"
+              >
+                <span className="h-11 w-11 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                  <Sparkles size={19} />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-slate-900 dark:text-white">
+                    Nouvelle référence
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-zinc-400">
+                    Ajouter un lien (Insta, TikTok, Spotify…), un son ou une idée.
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setCreateSheetOpen(false);
+                  onCreateDraft?.();
+                }}
+                className="w-full flex items-center gap-3.5 rounded-xl px-3.5 py-3 text-left hover:bg-slate-100 dark:hover:bg-white/[0.06] transition cursor-pointer"
+              >
+                <span className="h-11 w-11 rounded-full bg-violet-500/15 text-violet-600 dark:text-violet-400 flex items-center justify-center shrink-0">
+                  <Layers size={19} />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-slate-900 dark:text-white">
+                    Nouveau brouillon
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-zinc-400">
+                    Piocher dans tes références et relier un son ou un projet.
                   </p>
                 </div>
               </button>

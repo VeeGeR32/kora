@@ -506,7 +506,7 @@ export interface LivePlaybackCommand {
 export interface LivePlaybackState {
   activeDeviceId: string;
   activeDeviceName: string;
-  activeDeviceType: 'mobile' | 'tablet' | 'desktop';
+  activeDeviceType: 'mobile' | 'tablet' | 'desktop' | 'tv';
   claimSeq?: number; // Monotonic ownership counter (immune to PC/iPhone clock skew!)
   trackId: string;
   queueIds: string[];
@@ -618,9 +618,66 @@ export interface MusicPlaylist {
   updatedAt: string;
 }
 
+export type ReferenceAspect =
+  | 'flow'
+  | 'visuel'
+  | 'idee'
+  | 'prod'
+  | 'topline'
+  | 'ambiance'
+  | 'autre';
+
+export type ReferencePlatform =
+  | 'instagram'
+  | 'tiktok'
+  | 'spotify'
+  | 'youtube'
+  | 'soundcloud'
+  | 'pinterest'
+  | 'app-track'
+  | 'text'
+  | 'link';
+
+export interface MusicReference {
+  id: string;
+  title: string;
+  url?: string;
+  platform: ReferencePlatform;
+  linkedTrackId?: string; // Optional reference song from user's own library (playable directly)
+  aspects: ReferenceAspect[];
+  note?: string;
+  linkedTrackGroupKeys?: string[]; // Direct Reference -> Song connections (across all track versions)
+  sourceQuickNoteId?: string; // Deduplication key when importing legacy QuickNotes
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type MusicDraftStatus = 'idee' | 'en-cours' | 'termine';
+
+export interface MusicDraftReferenceSlot {
+  id: string;
+  referenceId: string;
+  role: ReferenceAspect;
+  note?: string;
+}
+
+export interface MusicDraft {
+  id: string;
+  title: string;
+  status: MusicDraftStatus; // Always user-controlled, independent of Drive track linkage
+  notes?: string;
+  referenceSlots: MusicDraftReferenceSlot[];
+  linkedTrackGroupKey?: string; // Connected song group from Drive/library
+  linkedTrackId?: string; // Initial / specific linked track version (e.g. v1)
+  linkedProjectId?: string; // Connected project (EP, mixtape, album, single)
+  linkedLyricsId?: string; // Optional linked LyricsDoc
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface LastSessionState {
   activeTab: ActiveTab;
-  musicSubTab?: 'dashboard' | 'search' | 'library' | 'projects' | 'lyrics' | 'social' | 'profile';
+  musicSubTab?: 'dashboard' | 'search' | 'library' | 'projects' | 'lyrics' | 'inspis' | 'social' | 'profile';
   sportSubTab?: 'gym' | 'nutrition' | 'poids';
   studiesSubTab?: 'exams' | 'cursus' | 'docs' | 'pronote';
   openMusicProjectId?: string;
@@ -634,6 +691,8 @@ export interface LastSessionState {
   driveSources?: DriveSource[];
   playlists?: MusicPlaylist[];
   likedSocialTracks?: SocialTrackItem[];
+  musicReferences?: MusicReference[];
+  musicDrafts?: MusicDraft[];
   savedAt: number; // epoch ms
 }
 

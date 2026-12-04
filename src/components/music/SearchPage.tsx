@@ -98,6 +98,7 @@ type SearchResultItem =
     };
 
 interface SearchPageProps {
+  resetNonce?: number;
   avatarSrc?: string;
   initials: string;
   projects: MusicProject[];
@@ -121,6 +122,7 @@ interface SearchPageProps {
 }
 
 export function SearchPage({
+  resetNonce = 0,
   avatarSrc,
   initials,
   projects,
@@ -199,12 +201,14 @@ export function SearchPage({
     saveRecentSearches([]);
   };
 
+  // Reset back to the root Search menu whenever the navbar Search icon is tapped
   useEffect(() => {
-    if (searchFocused) {
-      const id = window.setTimeout(() => inputRef.current?.focus(), 20);
-      return () => window.clearTimeout(id);
-    }
-  }, [searchFocused]);
+    if (resetNonce <= 0) return;
+    setQuery('');
+    setSearchFocused(false);
+    setResultFilter('all');
+    inputRef.current?.blur();
+  }, [resetNonce]);
 
   const results = useMemo<SearchResultItem[]>(() => {
     const q = norm(query.trim());
@@ -356,51 +360,165 @@ export function SearchPage({
 
   const isTypingMode = searchFocused || query.trim().length > 0;
 
-  // ================= FOCUSED SEARCH VIEW (EXACT SPOTIFY ACTIVE SEARCH MODE) =================
-  if (isTypingMode) {
-    return (
-      <div className="space-y-4">
-        {/* Sticky Focused Search Input + Annuler */}
-        <div className="flex items-center gap-2.5">
-          <div className="flex-1 flex items-center gap-2 rounded-lg bg-slate-100 dark:bg-zinc-900 border border-slate-200/80 dark:border-white/10 px-3 py-2.5">
-            <Search size={16} className="text-slate-400 shrink-0" />
-            <input
-              ref={inputRef}
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Sons, projets, packs ou paroles…"
-              className="flex-1 min-w-0 bg-transparent text-sm text-slate-900 dark:text-white placeholder:text-slate-400 outline-none"
-            />
-            {query && (
-              <button
-                type="button"
-                onClick={() => {
-                  setQuery('');
-                  inputRef.current?.focus();
-                }}
-                aria-label="Effacer"
-                className="text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer shrink-0"
-              >
-                <X size={15} />
-              </button>
+  const browseCards = [
+    {
+      id: 'all-tracks',
+      label: 'Tous les sons',
+      count: `${trackGroups.length}`,
+      bg: 'from-[#9A2A20] to-[#6E1A13]',
+      cover: latestTrackCover,
+      icon: Disc3,
+      onClick: () => onBrowseAllTracks('all'),
+    },
+    {
+      id: 'projects',
+      label: 'Projets',
+      count: `${projects.length + playlists.length}`,
+      bg: 'from-[#5B21B6] to-[#3B0764]',
+      cover: latestProjectCover,
+      icon: FolderOpen,
+      onClick: onBrowseAllProjects,
+    },
+    {
+      id: 'favorites',
+      label: 'Favoris',
+      count: `${favoriteGroups.length}`,
+      bg: 'from-[#B45309] to-[#78350F]',
+      cover: favTrackCover,
+      icon: Star,
+      onClick: () => onBrowseAllTracks('favorites'),
+    },
+    {
+      id: 'lyrics',
+      label: 'Textes',
+      count: `${activeLyrics.length}`,
+      bg: 'from-[#0F766E] to-[#115E59]',
+      cover: null,
+      icon: FileText,
+      onClick: onBrowseAllLyrics,
+    },
+    {
+      id: 'todo',
+      label: 'À travailler',
+      count: `${todoCount}`,
+      bg: 'from-[#BE123C] to-[#881337]',
+      cover: null,
+      icon: ListChecks,
+      onClick: () => onBrowseAllTracks('todo'),
+    },
+    {
+      id: 'archived',
+      label: 'Archives',
+      count: `${archivedCount}`,
+      bg: 'from-[#334155] to-[#1E293B]',
+      cover: null,
+      icon: Archive,
+      onClick: () => onBrowseAllTracks('archived'),
+    },
+  ];
+
+  return (
+    <div className="space-y-4">
+      {/* Header shown in Search Menu (Browse Mode) */}
+      {!isTypingMode && (
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => onOpenMobileDrawer?.()}
+            aria-label="Ouvrir le menu"
+            className="md:hidden rounded-full shrink-0 active:scale-95 transition cursor-pointer"
+          >
+            {avatarSrc ? (
+              <img
+                src={avatarSrc}
+                alt="Menu"
+                className="h-8 w-8 rounded-full object-cover border border-slate-200 dark:border-zinc-700"
+              />
+            ) : (
+              <span className="h-8 w-8 rounded-full bg-[#8C271E] text-white text-[11px] font-bold flex items-center justify-center">
+                {initials}
+              </span>
             )}
-          </div>
+          </button>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+            Rechercher
+          </h1>
+        </div>
+      )}
+
+      {/* Single Persistent Real Input — 1 single tap immediately opens mobile keyboard! */}
+      <div key="search-bar-row" className="flex items-center gap-2.5">
+        <div
+          onClick={() => inputRef.current?.focus()}
+          className={`flex-1 flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 transition cursor-text ${
+            isTypingMode
+              ? 'bg-slate-100 dark:bg-zinc-900 border border-[#8C271E]/35 dark:border-white/15'
+              : 'bg-slate-900/6 dark:bg-white border border-transparent shadow-xs'
+          }`}
+        >
+          <Search
+            size={18}
+            className={`shrink-0 ${
+              isTypingMode
+                ? 'text-slate-400'
+                : 'text-slate-500 dark:text-zinc-800'
+            }`}
+          />
+          <input
+            ref={inputRef}
+            type="search"
+            enterKeyHint="search"
+            autoComplete="off"
+            autoCorrect="off"
+            value={query}
+            onFocus={() => setSearchFocused(true)}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={
+              isTypingMode
+                ? 'Sons, projets, packs ou paroles…'
+                : 'Rechercher un son, un projet, des paroles…'
+            }
+            className={`flex-1 min-w-0 bg-transparent text-[15px] sm:text-sm font-medium outline-none [&::-webkit-search-cancel-button]:hidden ${
+              isTypingMode
+                ? 'text-slate-900 dark:text-white placeholder:text-slate-400'
+                : 'text-slate-800 dark:text-zinc-900 placeholder:text-slate-500 dark:placeholder:text-zinc-700'
+            }`}
+          />
+          {query && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.stopPropagation();
+                setQuery('');
+                inputRef.current?.focus();
+              }}
+              aria-label="Effacer"
+              className="text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer shrink-0 p-0.5"
+            >
+              <X size={15} />
+            </button>
+          )}
+        </div>
+        {isTypingMode && (
           <button
             type="button"
             onClick={() => {
               setQuery('');
               setSearchFocused(false);
               setResultFilter('all');
+              inputRef.current?.blur();
             }}
             className="text-xs font-semibold text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white px-1 py-2 shrink-0 cursor-pointer"
           >
             Annuler
           </button>
-        </div>
+        )}
+      </div>
 
-        {/* When query is empty -> Recherches récentes */}
-        {!query.trim() ? (
+      {/* ================= FOCUSED SEARCH VIEW ================= */}
+      {isTypingMode ? (
+        !query.trim() ? (
           <div className="space-y-3 pt-1">
             <h2 className="text-sm font-bold text-slate-900 dark:text-zinc-100">
               Recherches récentes
@@ -697,235 +815,141 @@ export function SearchPage({
               </div>
             )}
           </div>
-        )}
-      </div>
-    );
-  }
-
-  // ================= BROWSE MODE (EXACT SPOTIFY SEARCH HOME PAGE) =================
-  const browseCards = [
-    {
-      id: 'all-tracks',
-      label: 'Tous les sons',
-      count: `${trackGroups.length}`,
-      bg: 'from-[#9A2A20] to-[#6E1A13]',
-      cover: latestTrackCover,
-      icon: Disc3,
-      onClick: () => onBrowseAllTracks('all'),
-    },
-    {
-      id: 'projects',
-      label: 'Projets',
-      count: `${projects.length + playlists.length}`,
-      bg: 'from-[#5B21B6] to-[#3B0764]',
-      cover: latestProjectCover,
-      icon: FolderOpen,
-      onClick: onBrowseAllProjects,
-    },
-    {
-      id: 'favorites',
-      label: 'Favoris',
-      count: `${favoriteGroups.length}`,
-      bg: 'from-[#B45309] to-[#78350F]',
-      cover: favTrackCover,
-      icon: Star,
-      onClick: () => onBrowseAllTracks('favorites'),
-    },
-    {
-      id: 'lyrics',
-      label: 'Textes',
-      count: `${activeLyrics.length}`,
-      bg: 'from-[#0F766E] to-[#115E59]',
-      cover: null,
-      icon: FileText,
-      onClick: onBrowseAllLyrics,
-    },
-    {
-      id: 'todo',
-      label: 'À travailler',
-      count: `${todoCount}`,
-      bg: 'from-[#BE123C] to-[#881337]',
-      cover: null,
-      icon: ListChecks,
-      onClick: () => onBrowseAllTracks('todo'),
-    },
-    {
-      id: 'archived',
-      label: 'Archives',
-      count: `${archivedCount}`,
-      bg: 'from-[#334155] to-[#1E293B]',
-      cover: null,
-      icon: Archive,
-      onClick: () => onBrowseAllTracks('archived'),
-    },
-  ];
-
-  return (
-    <div className="space-y-5">
-      {/* Top Spotify-Style Header: [PFP] Rechercher */}
-      <div className="flex items-center gap-3">
-        <button
-          type="button"
-          onClick={() => onOpenMobileDrawer?.()}
-          aria-label="Ouvrir le menu"
-          className="md:hidden rounded-full shrink-0 active:scale-95 transition cursor-pointer"
-        >
-          {avatarSrc ? (
-            <img
-              src={avatarSrc}
-              alt="Menu"
-              className="h-8 w-8 rounded-full object-cover border border-slate-200 dark:border-zinc-700"
-            />
-          ) : (
-            <span className="h-8 w-8 rounded-full bg-[#8C271E] text-white text-[11px] font-bold flex items-center justify-center">
-              {initials}
-            </span>
-          )}
-        </button>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-          Rechercher
-        </h1>
-      </div>
-
-      {/* Prominent High-Contrast Spotify Search Bar */}
-      <button
-        type="button"
-        onClick={() => setSearchFocused(true)}
-        className="w-full flex items-center gap-2.5 rounded-lg bg-slate-900/6 dark:bg-white text-slate-600 dark:text-zinc-900 px-3.5 py-3 text-left text-sm font-medium shadow-xs hover:opacity-95 active:scale-[0.99] transition cursor-pointer"
-      >
-        <Search size={18} className="shrink-0 text-slate-500 dark:text-zinc-800" />
-        <span className="truncate">Que souhaitez-vous écouter ?</span>
-      </button>
-
-      {/* Parcourir tout — 2-Column Colorful Category Grid */}
-      <section className="space-y-3">
-        <h2 className="text-sm font-bold text-slate-900 dark:text-zinc-100">
-          Parcourir tout
-        </h2>
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-          {browseCards.map((card) => {
-            const Icon = card.icon;
-            return (
-              <button
-                key={card.id}
-                type="button"
-                onClick={card.onClick}
-                className={`relative h-24 sm:h-28 rounded-lg bg-gradient-to-br ${card.bg} p-3.5 text-left text-white overflow-hidden shadow-sm hover:brightness-110 active:scale-[0.98] transition cursor-pointer`}
-              >
-                <div className="relative z-10 space-y-0.5 max-w-[75%]">
-                  <p className="text-sm sm:text-base font-bold leading-tight">{card.label}</p>
-                  <p className="font-mono text-[11px] text-white/75">{card.count}</p>
-                </div>
-
-                {card.cover ? (
-                  <img
-                    src={card.cover}
-                    alt=""
-                    className="absolute -right-2 -bottom-2 h-16 w-16 sm:h-18 sm:w-18 rounded-md object-cover shadow-lg rotate-[20deg] border border-white/15 pointer-events-none"
-                  />
-                ) : (
-                  <Icon
-                    size={52}
-                    strokeWidth={1.6}
-                    className="absolute -right-2 -bottom-2 text-white/20 rotate-[18deg] pointer-events-none"
-                  />
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Recent Searches Quick List (if any) */}
-      {recentSearches.length > 0 && (
-        <section className="space-y-2.5 pt-1">
-          <div className="flex items-center justify-between">
+        )
+      ) : (
+        /* ================= BROWSE MODE (SEARCH MENU) ================= */
+        <div className="space-y-5 pt-1">
+          {/* Parcourir tout — 2-Column Colorful Category Grid */}
+          <section className="space-y-3">
             <h2 className="text-sm font-bold text-slate-900 dark:text-zinc-100">
-              Recherches récentes
+              Parcourir tout
             </h2>
-            <button
-              type="button"
-              onClick={clearRecents}
-              className="text-xs font-medium text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 cursor-pointer"
-            >
-              Effacer
-            </button>
-          </div>
-          <div className="space-y-1">
-            {recentSearches.slice(0, 5).map((item) => {
-              const grp =
-                item.kind === 'track'
-                  ? trackGroups.find(
-                      (g) => g.groupKey === item.groupKey || g.allTrackIds.includes(item.id)
-                    ) || null
-                  : null;
-              const proj =
-                item.kind === 'project'
-                  ? projects.find((p) => p.id === item.id) || null
-                  : null;
-              const pl =
-                item.kind === 'playlist'
-                  ? playlists.find((p) => p.id === item.id) || null
-                  : null;
-              const doc =
-                item.kind === 'lyrics'
-                  ? activeLyrics.find((d) => d.id === item.id) || null
-                  : null;
-              return (
-                <div
-                  key={`rec_${item.kind}_${item.id}`}
-                  onClick={() => {
-                    if (item.kind === 'track' && grp) onOpenTrack(grp, grp.latestTrack.id);
-                    else if (item.kind === 'project' && proj) onOpenProject(proj.id);
-                    else if (item.kind === 'playlist' && pl) onOpenPlaylist(pl.id);
-                    else if (item.kind === 'lyrics' && doc) onOpenLyricsDoc(doc.id);
-                  }}
-                  className="flex items-center justify-between gap-3 rounded-lg px-2 py-1.5 hover:bg-slate-100 dark:hover:bg-white/[0.05] transition cursor-pointer"
-                >
-                  <div className="flex items-center gap-3 min-w-0 flex-1">
-                    <div className="h-10 w-10 rounded-md overflow-hidden bg-slate-200 dark:bg-zinc-800 shrink-0 flex items-center justify-center">
-                      {grp ? (
-                        renderTrackThumb(grp)
-                      ) : proj ? (
-                        <ProjectCoverArtwork
-                          title={proj.title}
-                          projectCoverUrl={proj.coverDataUrl}
-                          trackCoverUrls={getProjectTrackIndividualCovers(
-                            proj.trackIds
-                              .map((id) => trackById.get(id))
-                              .filter((t): t is MusicTrack => Boolean(t))
-                          )}
-                          gradientId={proj.coverGradient}
-                        />
-                      ) : pl ? (
-                        <ListMusic size={16} className="text-[#8C271E]" />
-                      ) : (
-                        <FileText size={16} className="text-emerald-500" />
-                      )}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-zinc-100 truncate">
-                        {item.title}
-                      </p>
-                      <p className="text-[11px] text-slate-400 truncate">{item.subtitle}</p>
-                    </div>
-                  </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+              {browseCards.map((card) => {
+                const Icon = card.icon;
+                return (
                   <button
+                    key={card.id}
                     type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      removeRecent(item.kind, item.id);
-                    }}
-                    aria-label="Retirer"
-                    className="p-1.5 text-slate-400 hover:text-slate-800 dark:hover:text-white cursor-pointer shrink-0"
+                    onClick={card.onClick}
+                    className={`relative h-24 sm:h-28 rounded-lg bg-gradient-to-br ${card.bg} p-3.5 text-left text-white overflow-hidden shadow-sm hover:brightness-110 active:scale-[0.98] transition cursor-pointer`}
                   >
-                    <X size={14} />
+                    <div className="relative z-10 space-y-0.5 max-w-[75%]">
+                      <p className="text-sm sm:text-base font-bold leading-tight">{card.label}</p>
+                      <p className="font-mono text-[11px] text-white/75">{card.count}</p>
+                    </div>
+
+                    {card.cover ? (
+                      <img
+                        src={card.cover}
+                        alt=""
+                        className="absolute -right-2 -bottom-2 h-16 w-16 sm:h-18 sm:w-18 rounded-md object-cover shadow-lg rotate-[20deg] border border-white/15 pointer-events-none"
+                      />
+                    ) : (
+                      <Icon
+                        size={52}
+                        strokeWidth={1.6}
+                        className="absolute -right-2 -bottom-2 text-white/20 rotate-[18deg] pointer-events-none"
+                      />
+                    )}
                   </button>
-                </div>
-              );
-            })}
-          </div>
-        </section>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Recent Searches Quick List (if any) */}
+          {recentSearches.length > 0 && (
+            <section className="space-y-2.5 pt-1">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-bold text-slate-900 dark:text-zinc-100">
+                  Recherches récentes
+                </h2>
+                <button
+                  type="button"
+                  onClick={clearRecents}
+                  className="text-xs font-medium text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 cursor-pointer"
+                >
+                  Effacer
+                </button>
+              </div>
+              <div className="space-y-1">
+                {recentSearches.slice(0, 5).map((item) => {
+                  const grp =
+                    item.kind === 'track'
+                      ? trackGroups.find(
+                          (g) => g.groupKey === item.groupKey || g.allTrackIds.includes(item.id)
+                        ) || null
+                      : null;
+                  const proj =
+                    item.kind === 'project'
+                      ? projects.find((p) => p.id === item.id) || null
+                      : null;
+                  const pl =
+                    item.kind === 'playlist'
+                      ? playlists.find((p) => p.id === item.id) || null
+                      : null;
+                  const doc =
+                    item.kind === 'lyrics'
+                      ? activeLyrics.find((d) => d.id === item.id) || null
+                      : null;
+                  return (
+                    <div
+                      key={`rec_${item.kind}_${item.id}`}
+                      onClick={() => {
+                        if (item.kind === 'track' && grp) onOpenTrack(grp, grp.latestTrack.id);
+                        else if (item.kind === 'project' && proj) onOpenProject(proj.id);
+                        else if (item.kind === 'playlist' && pl) onOpenPlaylist(pl.id);
+                        else if (item.kind === 'lyrics' && doc) onOpenLyricsDoc(doc.id);
+                      }}
+                      className="flex items-center justify-between gap-3 rounded-lg px-2 py-1.5 hover:bg-slate-100 dark:hover:bg-white/[0.05] transition cursor-pointer"
+                    >
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <div className="h-10 w-10 rounded-md overflow-hidden bg-slate-200 dark:bg-zinc-800 shrink-0 flex items-center justify-center">
+                          {grp ? (
+                            renderTrackThumb(grp)
+                          ) : proj ? (
+                            <ProjectCoverArtwork
+                              title={proj.title}
+                              projectCoverUrl={proj.coverDataUrl}
+                              trackCoverUrls={getProjectTrackIndividualCovers(
+                                proj.trackIds
+                                  .map((id) => trackById.get(id))
+                                  .filter((t): t is MusicTrack => Boolean(t))
+                              )}
+                              gradientId={proj.coverGradient}
+                            />
+                          ) : pl ? (
+                            <ListMusic size={16} className="text-[#8C271E]" />
+                          ) : (
+                            <FileText size={16} className="text-emerald-500" />
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-zinc-100 truncate">
+                            {item.title}
+                          </p>
+                          <p className="text-[11px] text-slate-400 truncate">{item.subtitle}</p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          removeRecent(item.kind, item.id);
+                        }}
+                        aria-label="Retirer"
+                        className="p-1.5 text-slate-400 hover:text-slate-800 dark:hover:text-white cursor-pointer shrink-0"
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+        </div>
       )}
     </div>
   );

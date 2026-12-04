@@ -22,6 +22,7 @@ import {
   Star,
   Tablet,
   Trash2,
+  Tv,
   X,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
@@ -140,6 +141,8 @@ export function MiniAudioPlayer() {
   const progressFillRef = useRef<HTMLDivElement>(null);
   const progressThumbRef = useRef<HTMLDivElement>(null);
   const miniProgressFillRef = useRef<HTMLDivElement>(null);
+  const miniProgressThumbRef = useRef<HTMLDivElement>(null);
+  const miniScrubTimeRef = useRef<HTMLSpanElement>(null);
   const timeCurrentRef = useRef<HTMLSpanElement>(null);
   const timeTotalRef = useRef<HTMLSpanElement>(null);
   const miniSwipeContentRef = useRef<HTMLDivElement>(null);
@@ -429,9 +432,16 @@ export function MiniAudioPlayer() {
     if (progressFillRef.current) progressFillRef.current.style.transform = scaleX;
     if (progressThumbRef.current) progressThumbRef.current.style.left = leftPct;
     if (miniProgressFillRef.current) miniProgressFillRef.current.style.transform = scaleX;
+    if (miniProgressThumbRef.current) miniProgressThumbRef.current.style.left = leftPct;
 
     const curLabel = fmt(t);
     const totalLabel = dur > 0 ? fmt(dur) : '—';
+    if (miniScrubTimeRef.current) {
+      const miniLabel = `${curLabel} / ${totalLabel}`;
+      if (miniScrubTimeRef.current.textContent !== miniLabel) {
+        miniScrubTimeRef.current.textContent = miniLabel;
+      }
+    }
     if (timeCurrentRef.current && timeCurrentRef.current.textContent !== curLabel) {
       timeCurrentRef.current.textContent = curLabel;
     }
@@ -868,24 +878,69 @@ export function MiniAudioPlayer() {
             exit={{ opacity: 0, y: 10 }}
             transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
             onWheel={handleMiniWheel}
-            className={`fixed bottom-[calc(3.5rem+env(safe-area-inset-bottom))] md:bottom-0 inset-x-0 z-[55] w-full rounded-none border-t border-x-0 border-b-0 bg-white/96 dark:bg-[#141010]/97 text-slate-900 dark:text-white backdrop-blur-xl transition-[border-color] duration-200 overflow-hidden ${
+            className={`fixed bottom-[calc(3.5rem+env(safe-area-inset-bottom))] md:bottom-0 inset-x-0 z-[55] w-full rounded-none border-t border-x-0 border-b-0 bg-white/96 dark:bg-[#141010]/97 text-slate-900 dark:text-white backdrop-blur-xl transition-[border-color] duration-200 overflow-visible ${
               isRemotePlayback
                 ? 'border-emerald-500/45 shadow-[0_-4px_24px_rgba(16,185,129,0.12)]'
                 : 'border-slate-200/90 dark:border-white/10 shadow-[0_-4px_24px_rgba(0,0,0,0.08)] dark:shadow-[0_-4px_28px_rgba(0,0,0,0.5)]'
             }`}
           >
-            {/* Ultra-Thin Spotify Hairline Progress Bar along Top Edge */}
-            <div className="h-[2.5px] w-full bg-slate-200/80 dark:bg-white/10 overflow-hidden">
+            {/* Interactive Touch & Mouse Scrub Bar along Top Edge */}
+            <div
+              role="slider"
+              aria-label="Position de lecture"
+              aria-valuemin={0}
+              aria-valuemax={Math.round(effectiveDuration)}
+              aria-valuenow={Math.round(currentTime)}
+              data-mini-ctrl="true"
+              style={{ touchAction: 'none' }}
+              onPointerDown={handleBarPointerDown}
+              onPointerMove={handleBarPointerMove}
+              onPointerUp={finishBarDrag}
+              onPointerCancel={finishBarDrag}
+              title="Glisser ou cliquer pour naviguer dans le morceau"
+              className="group relative -mt-2 pt-2 pb-1.5 w-full cursor-pointer select-none"
+            >
+              {/* Live floating timestamp pill while scrubbing */}
               <div
-                ref={miniProgressFillRef}
-                style={{ transform: 'scaleX(0)' }}
-                className={`h-full w-full origin-left will-change-transform ${
-                  isRemotePlayback ? 'bg-emerald-500' : 'bg-[#8C271E] dark:bg-[#E04F42]'
+                className={`pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 rounded-full bg-slate-950/92 dark:bg-zinc-900/95 border border-white/15 px-2.5 py-0.5 shadow-lg transition-opacity duration-100 ${
+                  scrubbing ? 'opacity-100' : 'opacity-0'
                 }`}
-              />
+              >
+                <span
+                  ref={miniScrubTimeRef}
+                  className="font-mono text-[11px] font-semibold tabular-nums text-white"
+                >
+                  {fmt(currentTime)} / {effectiveDuration > 0 ? fmt(effectiveDuration) : '—'}
+                </span>
+              </div>
+
+              <div
+                className={`relative w-full bg-slate-200/85 dark:bg-white/12 transition-[height] duration-100 ${
+                  scrubbing ? 'h-[5px]' : 'h-[3px] group-hover:h-[4px]'
+                }`}
+              >
+                <div
+                  ref={miniProgressFillRef}
+                  style={{ transform: 'scaleX(0)' }}
+                  className={`h-full w-full origin-left will-change-transform ${
+                    isRemotePlayback ? 'bg-emerald-500' : 'bg-[#8C271E] dark:bg-[#E04F42]'
+                  }`}
+                />
+                <div
+                  ref={miniProgressThumbRef}
+                  style={{ left: '0%' }}
+                  className={`pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full shadow-sm transition-transform duration-100 ${
+                    isRemotePlayback ? 'bg-emerald-500' : 'bg-[#8C271E] dark:bg-[#F08B82]'
+                  } ${
+                    scrubbing
+                      ? 'h-3.5 w-3.5 ring-4 ring-[#8C271E]/25 scale-110'
+                      : 'h-2.5 w-2.5 group-hover:scale-115'
+                  }`}
+                />
+              </div>
             </div>
 
-            <div className="flex items-center justify-between gap-2.5 px-3 sm:px-5 py-2">
+            <div className="flex items-center justify-between gap-2.5 px-3 sm:px-5 pt-0.5 pb-2 overflow-hidden">
               {/* Swipeable Cover + Title */}
               <div
                 onPointerDown={handleMiniPointerDown}
@@ -1507,6 +1562,8 @@ export function MiniAudioPlayer() {
                                 <Smartphone size={13} className="shrink-0" />
                               ) : remoteDevice.type === 'tablet' ? (
                                 <Tablet size={13} className="shrink-0" />
+                              ) : remoteDevice.type === 'tv' ? (
+                                <Tv size={13} className="shrink-0" />
                               ) : (
                                 <Monitor size={13} className="shrink-0" />
                               )}
@@ -1527,6 +1584,8 @@ export function MiniAudioPlayer() {
                                 <Smartphone size={12} className="shrink-0" />
                               ) : localDevice.type === 'tablet' ? (
                                 <Tablet size={12} className="shrink-0" />
+                              ) : localDevice.type === 'tv' ? (
+                                <Tv size={12} className="shrink-0" />
                               ) : (
                                 <Monitor size={12} className="shrink-0" />
                               )}

@@ -404,7 +404,7 @@ function sanitizeStateForFirestore(state: AppState): Record<string, unknown> {
   }
   if (p.lastSession && typeof p.lastSession === 'object' && p.lastSession.activeTab) {
     const validTabs = ['today', 'planning', 'studies', 'sport', 'music'] as const;
-    const validMusicSub = ['dashboard', 'search', 'library', 'projects', 'lyrics', 'social', 'profile'] as const;
+    const validMusicSub = ['dashboard', 'search', 'library', 'projects', 'lyrics', 'inspis', 'social', 'profile'] as const;
     const validSportSub = ['gym', 'nutrition', 'poids'] as const;
     const validStudiesSub = ['exams', 'cursus', 'docs', 'pronote'] as const;
     const ls = p.lastSession;
@@ -450,6 +450,12 @@ function sanitizeStateForFirestore(state: AppState): Record<string, unknown> {
     }
     if (Array.isArray(ls.likedSocialTracks)) {
       cleanSession.likedSocialTracks = ls.likedSocialTracks.slice(0, 300);
+    }
+    if (Array.isArray(ls.musicReferences)) {
+      cleanSession.musicReferences = ls.musicReferences.slice(0, 500);
+    }
+    if (Array.isArray(ls.musicDrafts)) {
+      cleanSession.musicDrafts = ls.musicDrafts.slice(0, 200);
     }
     cleanPreferences.lastSession = cleanSession;
   }

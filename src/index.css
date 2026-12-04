@@ -170,3 +170,75 @@ header {
   background-size: 200% 100%;
   animation: rowavShimmer 1.45s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
+
+/* ===== RODWAV TV (10-FOOT LIVING ROOM ENGINE) ===== */
+.tv-root {
+  background-color: #090707;
+  color: #f8f5f4;
+  overflow: hidden;
+}
+
+.tv-rail-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.tv-rail-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+[data-tv-focusable='true'] {
+  outline: none;
+  transition:
+    transform 170ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 170ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 170ms ease,
+    background-color 170ms ease;
+  scroll-margin: 56px;
+}
+
+[data-tv-focusable='true']:focus,
+[data-tv-focusable='true'][data-tv-focused='true'] {
+  outline: none;
+  box-shadow:
+    0 0 0 3px #ffffff,
+    0 0 0 6px rgba(140, 39, 30, 0.85),
+    0 18px 40px -10px rgba(0, 0, 0, 0.85);
+  z-index: 20;
+}
+
+[data-tv-focusable='true'][data-tv-scale='card']:focus,
+[data-tv-focusable='true'][data-tv-scale='card'][data-tv-focused='true'] {
+  transform: scale(1.045);
+}
+
+[data-tv-focusable='true'][data-tv-scale='pill']:focus,
+[data-tv-focusable='true'][data-tv-scale='pill'][data-tv-focused='true'] {
+  transform: scale(1.03);
+}
+
+@keyframes tvEqBar {
+  0%, 100% {
+    transform: scaleY(0.28);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.tv-eq-bar-1 {
+  animation: tvEqBar 0.72s ease-in-out infinite;
+  transform-origin: bottom;
+}
+.tv-eq-bar-2 {
+  animation: tvEqBar 0.56s ease-in-out 0.16s infinite;
+  transform-origin: bottom;
+}
+.tv-eq-bar-3 {
+  animation: tvEqBar 0.84s ease-in-out 0.32s infinite;
+  transform-origin: bottom;
+}
+.tv-eq-bar-4 {
+  animation: tvEqBar 0.64s ease-in-out 0.08s infinite;
+  transform-origin: bottom;
+}

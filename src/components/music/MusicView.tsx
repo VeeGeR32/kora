@@ -7,6 +7,7 @@ import {
   GitBranch,
   Layers,
   ListChecks,
+  MoreHorizontal,
   Pause,
   Play,
   Plus,
@@ -14,7 +15,7 @@ import {
   Shuffle,
   Star,
 } from 'lucide-react';
-import type { MusicTrack, SocialTrackItem } from '../../types';
+import type { MusicReference, MusicTrack, ReferenceAspect, SocialTrackItem } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { useAudioPlayer } from '../../context/AudioPlayerContext';
 import { DrivePermanentSetupModal, DriveSourcesManager } from './DrivePermanentSetupModal';
@@ -35,8 +36,12 @@ import { ProjectCoverArtwork } from './ProjectCoverArtwork';
 import { TrackCardSkeletonGrid } from '../ui/Skeleton';
 import { HomeShowcase } from './HomeShowcase';
 import { SearchPage } from './SearchPage';
+import { ReferenceQuickModal } from './ReferenceQuickModal';
 import type { HomeFilter } from '../Layout';
 
+const InspisStudioView = lazy(() =>
+  import('./InspisStudioView').then((m) => ({ default: m.InspisStudioView }))
+);
 const LyricsStudio = lazy(() =>
   import('./LyricsStudio').then((m) => ({ default: m.LyricsStudio }))
 );
@@ -75,7 +80,7 @@ import {
   resolveTrackRatings,
 } from '../../lib/trackCover';
 
-export type MusicSubTab = 'dashboard' | 'search' | 'library' | 'projects' | 'lyrics' | 'profile';
+export type MusicSubTab = 'dashboard' | 'search' | 'library' | 'projects' | 'lyrics' | 'inspis' | 'profile';
 type NavTabKey = MusicSubTab | 'settings' | 'docs';
 
 interface TabActivityState {
@@ -100,9 +105,12 @@ interface MusicViewProps {
   driveManagerNonce?: number;
   createProjectNonce?: number;
   createLyricsNonce?: number;
+  createReferenceNonce?: number;
+  createDraftNonce?: number;
   onOpenMobileDrawer?: () => void;
   onHasActiveSubPageChange?: (hasSub: boolean) => void;
   tabResetRequest?: { page: NavTabKey; nonce: number } | null;
+  resetAllSubPagesNonce?: number;
   isSettingsOpen?: boolean;
   onOpenSettings?: () => void;
   isDocsOpen?: boolean;
@@ -119,9 +127,12 @@ export function MusicView({
   driveManagerNonce = 0,
   createProjectNonce = 0,
   createLyricsNonce = 0,
+  createReferenceNonce = 0,
+  createDraftNonce = 0,
   onOpenMobileDrawer,
   onHasActiveSubPageChange,
   tabResetRequest = null,
+  resetAllSubPagesNonce = 0,
   isSettingsOpen = false,
   onOpenSettings,
   isDocsOpen = false,
@@ -130,7 +141,6 @@ export function MusicView({
   const {
     state,
     cloudUser,
-    lastCloudSyncAt,
     autoSyncingDrive,
     driveSources,
     playlists,
@@ -140,27 +150,17 @@ export function MusicView({
     setTrackGroupFavorite,
     setProjectTrackVersion,
     addLyricsDoc,
+    addMusicDraft,
     updateLastSession,
     notify,
   } = useApp();
 
   const player = useAudioPlayer();
-  const musicCloudSyncedRef = useRef(false);
 
   const activeKey: NavTabKey = isSettingsOpen ? 'settings' : isDocsOpen ? 'docs' : subTab;
 
-  // Per-tab preserved activity stacks (e.g., Projects -> My Project -> My Track survives round-trips to Lyrics!)
-  const [tabStacks, setTabStacks] = useState<Partial<Record<NavTabKey, TabActivityState>>>(() => {
-    const initialProj = state.preferences.lastSession?.openMusicProjectId || null;
-    if (!initialProj) return {};
-    const initialTab: NavTabKey =
-      subTab === 'projects' || subTab === 'dashboard' || subTab === 'library'
-        ? subTab
-        : 'projects';
-    return {
-      [initialTab]: { ...EMPTY_TAB_STATE, openProjectId: initialProj },
-    };
-  });
+  // Per-tab preserved activity stacks (starts clean on Accueil on every launch!)
+  const [tabStacks, setTabStacks] = useState<Partial<Record<NavTabKey, TabActivityState>>>({});
 
   const updateTabStack = useCallback(
     (
@@ -260,6 +260,18 @@ export function MusicView({
     nonce: number;
   } | null>(null);
   const [lyricsResetNonce, setLyricsResetNonce] = useState(0);
+  const [searchResetNonce, setSearchResetNonce] = useState(0);
+  const [inspisResetNonce, setInspisResetNonce] = useState(0);
+  const [draftOpenRequest, setDraftOpenRequest] = useState<{
+    draftId: string;
+    nonce: number;
+  } | null>(null);
+  const [refModalState, setRefModalState] = useState<{
+    open: boolean;
+    editingRef?: MusicReference | null;
+    defaultAspects?: ReferenceAspect[];
+    onSaved?: (refId: string) => void;
+  }>({ open: false });
   const [lyricsReturnContext, setLyricsReturnContext] = useState<{
     prevSubTab: MusicSubTab;
   } | null>(null);
@@ -272,7 +284,20 @@ export function MusicView({
     }
   }, [subTab]);
 
-  // Reset ONLY the explicitly tapped already-active tab back to its root
+  // Reset all tab stacks when reopening app to Home
+  useEffect(() => {
+    if (resetAllSubPagesNonce <= 0) return;
+    setTabStacks({});
+    scrollByTabRef.current = {};
+    setContextMenu(null);
+    setStudioContextMenu(null);
+    setLyricsOpenRequest(null);
+    setLyricsReturnContext(null);
+    setLyricsResetNonce((n) => n + 1);
+    setSearchResetNonce((n) => n + 1);
+  }, [resetAllSubPagesNonce]);
+
+  // Reset ONLY the explicitly tapped already-active tab (or Search navbar button) back to its root
   useEffect(() => {
     if (!tabResetRequest) return;
     const targetPage = tabResetRequest.page;
@@ -284,6 +309,12 @@ export function MusicView({
       setLyricsOpenRequest(null);
       setLyricsReturnContext(null);
       setLyricsResetNonce((n) => n + 1);
+    }
+    if (targetPage === 'search') {
+      setSearchResetNonce((n) => n + 1);
+    }
+    if (targetPage === 'inspis') {
+      setInspisResetNonce((n) => n + 1);
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [tabResetRequest?.nonce]);
@@ -338,6 +369,20 @@ export function MusicView({
     }
   }, [createLyricsNonce]);
 
+  useEffect(() => {
+    if (createReferenceNonce > 0) {
+      setRefModalState({ open: true, editingRef: null });
+    }
+  }, [createReferenceNonce]);
+
+  useEffect(() => {
+    if (createDraftNonce > 0) {
+      const newDraftId = addMusicDraft({ title: 'Nouveau brouillon' });
+      updateTabStack('inspis', EMPTY_TAB_STATE);
+      setDraftOpenRequest({ draftId: newDraftId, nonce: Date.now() });
+    }
+  }, [createDraftNonce]);
+
   // Library search / filter / sort / grouping / project filter
   const [libSearch, setLibSearch] = useState('');
   const [libFilter, setLibFilter] = useState<LibraryFilter>('all');
@@ -346,30 +391,6 @@ export function MusicView({
   const [projectStatusFilter, setProjectStatusFilter] = useState<
     'all' | 'active' | 'playlists' | 'archived'
   >('all');
-
-  // Adopt remote lastSession sub-tab / open project on initial cloud hydration
-  useEffect(() => {
-    if (!lastCloudSyncAt || musicCloudSyncedRef.current) return;
-    musicCloudSyncedRef.current = true;
-    const ls = state.preferences.lastSession;
-    if (!ls) return;
-    const safeSub: MusicSubTab | null =
-      ls.musicSubTab === 'dashboard' ||
-      ls.musicSubTab === 'library' ||
-      ls.musicSubTab === 'projects' ||
-      ls.musicSubTab === 'lyrics' ||
-      ls.musicSubTab === 'profile'
-        ? ls.musicSubTab
-        : null;
-    if (safeSub) onSubTabChange(safeSub);
-    if (ls.openMusicProjectId) {
-      const targetTab: NavTabKey =
-        safeSub === 'projects' || safeSub === 'dashboard' || safeSub === 'library'
-          ? safeSub
-          : 'projects';
-      updateTabStack(targetTab, { openProjectId: ls.openMusicProjectId });
-    }
-  }, [lastCloudSyncAt]);
 
   // Grouped tracks (deduplicated by project/base name, latest version promoted to front!)
   const trackGroups = useMemo(() => groupMusicTracks(state.musicTracks), [state.musicTracks]);
@@ -870,6 +891,26 @@ export function MusicView({
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
+                            setContextMenu(null);
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            setStudioContextMenu({
+                              kind: 'project',
+                              project: proj,
+                              x: rect.right,
+                              y: rect.bottom + 6,
+                            });
+                          }}
+                          aria-label={`Options de ${proj.title}`}
+                          title="Options du projet (dupliquer, partager, supprimer)"
+                          className="absolute top-2.5 right-2.5 h-7 w-7 rounded-full bg-black/45 hover:bg-black/65 backdrop-blur-md text-white flex items-center justify-center active:scale-95 transition cursor-pointer"
+                        >
+                          <MoreHorizontal size={14} />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
                             if (linkedTracks.length === 0) {
                               setOpenProjectId(proj.id);
                               return;
@@ -1123,6 +1164,12 @@ export function MusicView({
           }
           onDetachVersion={handleDetachVersion}
           onOpenContextMenu={handleOpenContextMenu}
+          onOpenDraft={(draftId) => {
+            setDetailTarget(null);
+            updateTabStack('inspis', EMPTY_TAB_STATE);
+            setDraftOpenRequest({ draftId, nonce: Date.now() });
+            onSubTabChange('inspis');
+          }}
           onClose={() => setDetailTarget(null)}
         />
       ) : openProjectId ? (
@@ -1132,6 +1179,12 @@ export function MusicView({
           onClose={() => setOpenProjectId(null)}
           onOpenProject={(nextProjId) => setOpenProjectId(nextProjId)}
           onOpenProfile={() => setSubTab('profile')}
+          onOpenDraft={(draftId) => {
+            setOpenProjectId(null);
+            updateTabStack('inspis', EMPTY_TAB_STATE);
+            setDraftOpenRequest({ draftId, nonce: Date.now() });
+            onSubTabChange('inspis');
+          }}
           onOpenTrackDetails={(trackId) => {
             const grp = trackGroups.find((g) => g.allTrackIds.includes(trackId));
             if (grp) setDetailTarget({ groupKey: grp.groupKey, trackId });
@@ -1252,6 +1305,7 @@ export function MusicView({
       {/* ================= TAB 2: DEDICATED SPOTIFY-STYLE SEARCH PAGE ================= */}
       {subTab === 'search' && (
         <SearchPage
+          resetNonce={searchResetNonce}
           avatarSrc={state.preferences.avatarUrl || cloudUser?.photoURL || ''}
           initials={(state.preferences.name || cloudUser?.displayName || cloudUser?.email || 'R')
             .slice(0, 2)
@@ -1506,6 +1560,37 @@ export function MusicView({
         </div>
       )}
 
+      {/* ================= TAB: INSPIS (RÉFÉRENCES & BROUILLONS) ================= */}
+      {subTab === 'inspis' && (
+        <Suspense fallback={<LazyViewFallback />}>
+          <InspisStudioView
+            openDraftRequest={draftOpenRequest}
+            resetNonce={inspisResetNonce}
+            onOpenTrack={(groupKey, trackId) => setDetailTarget({ groupKey, trackId })}
+            onOpenProject={(projId) => setOpenProjectId(projId)}
+            onOpenLyricsDoc={(docId) => {
+              setLyricsReturnContext({ prevSubTab: 'inspis' });
+              setLyricsOpenRequest({ docId, nonce: Date.now() });
+              onSubTabChange('lyrics');
+            }}
+            onRequestCreateReference={(onSaved, defaultAspects) =>
+              setRefModalState({
+                open: true,
+                editingRef: null,
+                defaultAspects,
+                onSaved,
+              })
+            }
+            onRequestEditReference={(ref) =>
+              setRefModalState({
+                open: true,
+                editingRef: ref,
+              })
+            }
+          />
+        </Suspense>
+      )}
+
       {/* ================= TAB 4: PROFIL ARTISTE ================= */}
       {subTab === 'profile' && (
         <Suspense fallback={<LazyViewFallback />}>
@@ -1645,6 +1730,16 @@ export function MusicView({
       <DrivePermanentSetupModal
         open={permanentSetupOpen}
         onClose={() => setPermanentSetupOpen(false)}
+      />
+
+      <ReferenceQuickModal
+        open={refModalState.open}
+        editingRef={refModalState.editingRef || null}
+        defaultAspects={refModalState.defaultAspects}
+        onClose={() => setRefModalState({ open: false })}
+        onSaved={(refId) => {
+          refModalState.onSaved?.(refId);
+        }}
       />
     </div>
   );

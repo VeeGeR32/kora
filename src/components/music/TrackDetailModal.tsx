@@ -63,6 +63,12 @@ import { AppleConfirmDialog } from '../ui/AppleConfirmDialog';
 import { CheckCircle } from '../ui/CheckCircle';
 import { getGradientClass, PROJECT_GRADIENTS } from './MiniAudioPlayer';
 import { QuickNotesPanel } from './QuickNotesPanel';
+import {
+  DRAFT_STATUS_META,
+  extractHostnameLabel,
+  PLATFORM_META,
+  REFERENCE_ASPECT_META,
+} from '../../lib/creativeRefs';
 
 interface TrackDetailModalProps {
   group: TrackGroup | null;
@@ -82,6 +88,7 @@ interface TrackDetailModalProps {
     trackId: string,
     initialSection?: 'versions' | 'projects' | null
   ) => void;
+  onOpenDraft?: (draftId: string) => void;
   onClose: () => void;
 }
 
@@ -111,10 +118,16 @@ export function TrackDetailModal({
   onRequestAttachToOther,
   onDetachVersion,
   onOpenContextMenu,
+  onOpenDraft,
   onClose,
 }: TrackDetailModalProps) {
   const {
     state,
+    musicReferences,
+    musicDrafts,
+    linkTrackToDraft,
+    unlinkTrackFromDraft,
+    toggleReferenceLinkedTrack,
     updateMusicTrack,
     renameTrackGroup,
     setTrackGroupCover,
@@ -153,6 +166,9 @@ export function TrackDetailModal({
   const [lyricsPickerOpen, setLyricsPickerOpen] = useState(false);
   const [lyricsSearch, setLyricsSearch] = useState('');
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
+  const [draftPickerOpen, setDraftPickerOpen] = useState(false);
+  const [directRefPickerOpen, setDirectRefPickerOpen] = useState(false);
+  const [directRefSearch, setDirectRefSearch] = useState('');
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [editingProdId, setEditingProdId] = useState<string | null>(null);
   const [editingProdDraft, setEditingProdDraft] = useState('');
@@ -1986,6 +2002,325 @@ export function TrackDetailModal({
                 </>
               )}
             </section>
+
+            {/* Brouillon & Références liées à ce son */}
+            {(() => {
+              const refById = new Map(musicReferences.map((r) => [r.id, r]));
+              const linkedDrafts = musicDrafts.filter(
+                (d) =>
+                  d.linkedTrackGroupKey === group.groupKey ||
+                  (d.linkedTrackId && group.allTrackIds.includes(d.linkedTrackId))
+              );
+              const availableDrafts = musicDrafts.filter(
+                (d) => !linkedDrafts.some((ld) => ld.id === d.id)
+              );
+              const directRefs = musicReferences.filter((r) =>
+                r.linkedTrackGroupKeys?.includes(group.groupKey)
+              );
+              const qRef = directRefSearch.trim().toLowerCase();
+              const candidateDirectRefs = musicReferences
+                .filter((r) => !r.linkedTrackGroupKeys?.includes(group.groupKey))
+                .filter((r) =>
+                  !qRef
+                    ? true
+                    : r.title.toLowerCase().includes(qRef) ||
+                      (r.note && r.note.toLowerCase().includes(qRef))
+                )
+                .slice(0, 12);
+
+              return (
+                <section className="rounded-2xl bg-slate-50/90 dark:bg-zinc-900/55 border border-slate-200/70 dark:border-zinc-800/80 p-3.5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <Layers size={13} className="text-[#8C271E] dark:text-[#F08B82]" />
+                      <h3 className="text-xs font-bold text-slate-900 dark:text-zinc-100">
+                        Brouillon & Références
+                      </h3>
+                      {(linkedDrafts.length > 0 || directRefs.length > 0) && (
+                        <span className="font-mono text-[10px] text-slate-400">
+                          {linkedDrafts.length + directRefs.length}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDraftPickerOpen((v) => !v);
+                          setDirectRefPickerOpen(false);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-zinc-700/80 bg-white dark:bg-zinc-900 px-2 py-1 text-[10.5px] font-semibold text-slate-600 dark:text-zinc-300 hover:border-[#8C271E]/60 hover:text-[#8C271E] dark:hover:text-[#F08B82] transition cursor-pointer"
+                      >
+                        <Layers size={10.5} />
+                        Lier brouillon
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDirectRefPickerOpen((v) => !v);
+                          setDraftPickerOpen(false);
+                          setDirectRefSearch('');
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-zinc-700/80 bg-white dark:bg-zinc-900 px-2 py-1 text-[10.5px] font-semibold text-slate-600 dark:text-zinc-300 hover:border-[#8C271E]/60 hover:text-[#8C271E] dark:hover:text-[#F08B82] transition cursor-pointer"
+                      >
+                        <Sparkles size={10.5} />
+                        + Réf dossier
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Picker: Link existing Draft to this Song */}
+                  {draftPickerOpen && (
+                    <div className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-2 space-y-1 max-h-40 overflow-y-auto">
+                      {availableDrafts.length === 0 ? (
+                        <p className="py-2 text-center text-[11px] text-slate-400">
+                          Aucun autre brouillon disponible (crée-en un via + Créer → Nouveau brouillon).
+                        </p>
+                      ) : (
+                        availableDrafts.map((d) => (
+                          <button
+                            key={d.id}
+                            type="button"
+                            onClick={() => {
+                              linkTrackToDraft(d.id, group.groupKey, track.id);
+                              setDraftPickerOpen(false);
+                            }}
+                            className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer"
+                          >
+                            <span className="truncate font-semibold">{d.title}</span>
+                            <span className="text-[10px] text-slate-400 shrink-0">
+                              {DRAFT_STATUS_META[d.status].label} · {d.referenceSlots.length} réf
+                            </span>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  )}
+
+                  {/* Picker: Link global Reference directly to this Song */}
+                  {directRefPickerOpen && (
+                    <div className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-2 space-y-2">
+                      <div className="relative">
+                        <Search
+                          size={12}
+                          className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400"
+                        />
+                        <input
+                          autoFocus
+                          type="text"
+                          value={directRefSearch}
+                          onChange={(e) => setDirectRefSearch(e.target.value)}
+                          placeholder="Chercher dans ton dossier Références…"
+                          className="w-full rounded-lg bg-slate-100 dark:bg-zinc-900 pl-7 pr-2.5 py-1.5 text-[11px] outline-none"
+                        />
+                      </div>
+                      <div className="max-h-36 overflow-y-auto space-y-0.5">
+                        {candidateDirectRefs.length === 0 ? (
+                          <p className="py-2 text-center text-[11px] text-slate-400">
+                            Aucune référence trouvée
+                          </p>
+                        ) : (
+                          candidateDirectRefs.map((r) => (
+                            <button
+                              key={r.id}
+                              type="button"
+                              onClick={() => {
+                                toggleReferenceLinkedTrack(r.id, group.groupKey);
+                                setDirectRefPickerOpen(false);
+                              }}
+                              className="w-full flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer"
+                            >
+                              <span className="truncate font-medium">{r.title}</span>
+                              <span className="text-[10px] text-slate-400 shrink-0">
+                                {PLATFORM_META[r.platform].label}
+                              </span>
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Linked Drafts */}
+                  {linkedDrafts.map((draft) => (
+                    <div
+                      key={draft.id}
+                      className="rounded-xl border border-[#8C271E]/25 bg-white/85 dark:bg-zinc-950/75 p-3 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => onOpenDraft?.(draft.id)}
+                          className="flex items-center gap-2 min-w-0 text-left cursor-pointer group"
+                        >
+                          <span className="text-xs font-bold text-slate-900 dark:text-zinc-50 truncate group-hover:text-[#8C271E] dark:group-hover:text-[#F08B82] group-hover:underline">
+                            {draft.title}
+                          </span>
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[9.5px] font-semibold shrink-0 ${DRAFT_STATUS_META[draft.status].badgeClass}`}
+                          >
+                            {DRAFT_STATUS_META[draft.status].label}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => unlinkTrackFromDraft(draft.id)}
+                          title="Délier ce brouillon"
+                          className="p-1 text-slate-400 hover:text-rose-500 cursor-pointer shrink-0"
+                        >
+                          <Unlink size={11.5} />
+                        </button>
+                      </div>
+
+                      {draft.referenceSlots.length > 0 && (
+                        <div className="space-y-1">
+                          {draft.referenceSlots.map((slot) => {
+                            const ref = refById.get(slot.referenceId);
+                            if (!ref) return null;
+                            const refTrk = ref.linkedTrackId
+                              ? state.musicTracks.find((t) => t.id === ref.linkedTrackId) || null
+                              : null;
+                            return (
+                              <div
+                                key={slot.id}
+                                className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 dark:bg-zinc-900/70 px-2 py-1 text-[11px]"
+                              >
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <span
+                                    className={`rounded-md border px-1.5 py-0.5 text-[9.5px] font-bold shrink-0 ${REFERENCE_ASPECT_META[slot.role].chipClass}`}
+                                  >
+                                    {REFERENCE_ASPECT_META[slot.role].shortLabel}
+                                  </span>
+                                  <span className="text-slate-700 dark:text-zinc-200 truncate font-medium">
+                                    {ref.title}
+                                  </span>
+                                  {slot.note && (
+                                    <span className="text-[10px] text-amber-600 dark:text-amber-300 truncate hidden sm:inline">
+                                      · {slot.note}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  {ref.url && (
+                                    <a
+                                      href={ref.url}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-sky-600 dark:text-sky-400 hover:underline"
+                                    >
+                                      {extractHostnameLabel(ref.url)}
+                                      <ExternalLink size={9.5} />
+                                    </a>
+                                  )}
+                                  {refTrk && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        player.currentTrack?.id === refTrk.id
+                                          ? player.togglePlay()
+                                          : void player.playTrack(refTrk, 0)
+                                      }
+                                      className="h-5 w-5 rounded-full bg-[#8C271E] text-white flex items-center justify-center cursor-pointer"
+                                      title="Écouter la référence"
+                                    >
+                                      {player.currentTrack?.id === refTrk.id && player.isPlaying ? (
+                                        <Pause size={9} fill="currentColor" />
+                                      ) : (
+                                        <Play size={9} fill="currentColor" className="ml-0.5" />
+                                      )}
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+
+                  {/* Direct References linked to this Song */}
+                  {directRefs.length > 0 && (
+                    <div className="space-y-1">
+                      {directRefs.map((ref) => {
+                        const refTrk = ref.linkedTrackId
+                          ? state.musicTracks.find((t) => t.id === ref.linkedTrackId) || null
+                          : null;
+                        return (
+                          <div
+                            key={ref.id}
+                            className="flex items-center justify-between gap-2 rounded-xl bg-white/80 dark:bg-zinc-950/60 border border-slate-200/70 dark:border-zinc-800/70 px-2.5 py-1.5 text-[11px]"
+                          >
+                            <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                              <span
+                                className={`rounded-full border px-1.5 py-0.5 text-[9.5px] font-semibold ${PLATFORM_META[ref.platform].badgeClass}`}
+                              >
+                                {PLATFORM_META[ref.platform].label}
+                              </span>
+                              <span className="font-semibold text-slate-800 dark:text-zinc-100 truncate">
+                                {ref.title}
+                              </span>
+                              {ref.aspects.map((a) => (
+                                <span
+                                  key={a}
+                                  className={`rounded-md border px-1 py-0.2 text-[9px] font-semibold ${REFERENCE_ASPECT_META[a].chipClass}`}
+                                >
+                                  {REFERENCE_ASPECT_META[a].shortLabel}
+                                </span>
+                              ))}
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {ref.url && (
+                                <a
+                                  href={ref.url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="text-sky-600 dark:text-sky-400 hover:underline inline-flex items-center gap-0.5 text-[10px] font-medium"
+                                >
+                                  <ExternalLink size={10} />
+                                </a>
+                              )}
+                              {refTrk && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    player.currentTrack?.id === refTrk.id
+                                      ? player.togglePlay()
+                                      : void player.playTrack(refTrk, 0)
+                                  }
+                                  className="h-5 w-5 rounded-full bg-[#8C271E] text-white flex items-center justify-center cursor-pointer"
+                                >
+                                  {player.currentTrack?.id === refTrk.id && player.isPlaying ? (
+                                    <Pause size={9} fill="currentColor" />
+                                  ) : (
+                                    <Play size={9} fill="currentColor" className="ml-0.5" />
+                                  )}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => toggleReferenceLinkedTrack(ref.id, group.groupKey)}
+                                title="Retirer cette référence du son"
+                                className="p-0.5 text-slate-400 hover:text-rose-500 cursor-pointer"
+                              >
+                                <X size={11.5} />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {linkedDrafts.length === 0 && directRefs.length === 0 && !draftPickerOpen && !directRefPickerOpen && (
+                    <p className="text-[11px] text-slate-400">
+                      Aucun brouillon ni référence du dossier lié à ce son pour le moment.
+                    </p>
+                  )}
+                </section>
+              );
+            })()}
 
             {/* Metadata Grid: BPM, Key, Project */}
             <section className="grid grid-cols-3 gap-2.5">
