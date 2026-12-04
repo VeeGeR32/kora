@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   BookOpen,
@@ -16,6 +16,7 @@ import {
   Search,
   Settings,
   Sun,
+  Tv,
   Undo2,
   User,
   X,
@@ -23,6 +24,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { useAudioPlayer } from '../context/AudioPlayerContext';
 import { groupMusicTracks } from '../lib/musicVersioning';
+import { triggerHapticTick } from '../lib/haptics';
 import { KoraLogo } from './ui/KoraLogo';
 import { GlobalSearchModal } from './GlobalSearchModal';
 import { MiniAudioPlayer } from './music/MiniAudioPlayer';
@@ -42,27 +44,20 @@ interface LayoutProps {
   onOpenDriveManager?: () => void;
   onCreateProject?: () => void;
   onCreateLyricsDoc?: () => void;
+  onEnterTvMode?: () => void;
   children: React.ReactNode;
 }
-
-const HOME_FILTER_PILLS: { id: HomeFilter; label: string }[] = [
-  { id: 'all', label: 'Tout' },
-  { id: 'projects', label: 'Projets' },
-  { id: 'tracks', label: 'Sons' },
-  { id: 'lyrics', label: 'Textes' },
-];
 
 export function Layout({
   activePage,
   onPageChange,
-  homeFilter,
-  onHomeFilterChange,
   hideMobileHeader = false,
   hasFixedBackButton = false,
   openDrawerNonce = 0,
   onOpenDriveManager,
   onCreateProject,
   onCreateLyricsDoc,
+  onEnterTvMode,
   children,
 }: LayoutProps) {
   const {
@@ -77,7 +72,7 @@ export function Layout({
     cloudUser,
     cloudSyncing,
   } = useApp();
-  const { currentTrack } = useAudioPlayer();
+  const { currentTrack, expanded: playerExpanded } = useAudioPlayer();
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -88,9 +83,136 @@ export function Layout({
   const [drawerSyncing, setDrawerSyncing] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
 
+  const edgeSwipeRef = useRef<{
+    startX: number;
+    startY: number;
+    startAt: number;
+    mode: 'open' | 'close';
+    horizontalLocked: boolean;
+    aborted: boolean;
+    triggered: boolean;
+  } | null>(null);
+
   useEffect(() => {
     if (openDrawerNonce > 0) setMobileDrawerOpen(true);
   }, [openDrawerNonce]);
+
+  // Mobile native-feeling left-edge swipe right -> open sidebar drawer (and swipe left -> close!)
+  useEffect(() => {
+    const onTouchStart = (e: TouchEvent) => {
+      if (window.innerWidth >= 768) return;
+      if (e.touches.length !== 1) return;
+      if (playerExpanded || createSheetOpen || searchOpen) return;
+
+      const touch = e.touches[0];
+      const target = e.target as HTMLElement | null;
+
+      if (!mobileDrawerOpen) {
+        // Trigger zone: left 42px edge of the screen
+        if (touch.clientX > 42) return;
+        if (target) {
+          const tag = target.tagName;
+          if (
+            tag === 'INPUT' ||
+            tag === 'TEXTAREA' ||
+            tag === 'SELECT' ||
+            target.isContentEditable ||
+            target.closest('[style*="touch-action: none"]') ||
+            target.closest('[data-no-edge-swipe="true"]')
+          ) {
+            return;
+          }
+        }
+        edgeSwipeRef.current = {
+          startX: touch.clientX,
+          startY: touch.clientY,
+          startAt: Date.now(),
+          mode: 'open',
+          horizontalLocked: false,
+          aborted: false,
+          triggered: false,
+        };
+      } else {
+        edgeSwipeRef.current = {
+          startX: touch.clientX,
+          startY: touch.clientY,
+          startAt: Date.now(),
+          mode: 'close',
+          horizontalLocked: false,
+          aborted: false,
+          triggered: false,
+        };
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      const st = edgeSwipeRef.current;
+      if (!st || st.aborted || st.triggered || e.touches.length !== 1) return;
+
+      const touch = e.touches[0];
+      const dx = touch.clientX - st.startX;
+      const dy = touch.clientY - st.startY;
+
+      if (!st.horizontalLocked) {
+        if (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx)) {
+          st.aborted = true;
+          return;
+        }
+        if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+          st.horizontalLocked = true;
+        } else {
+          return;
+        }
+      }
+
+      if (st.mode === 'open' && dx >= 48) {
+        st.triggered = true;
+        setMobileDrawerOpen(true);
+        triggerHapticTick(8);
+      } else if (st.mode === 'close' && dx <= -48) {
+        st.triggered = true;
+        setMobileDrawerOpen(false);
+        triggerHapticTick(8);
+      }
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      const st = edgeSwipeRef.current;
+      edgeSwipeRef.current = null;
+      if (!st || st.aborted || st.triggered) return;
+      const touch = e.changedTouches[0];
+      if (!touch) return;
+
+      const dx = touch.clientX - st.startX;
+      const dy = touch.clientY - st.startY;
+      const dt = Date.now() - st.startAt;
+
+      if (dt < 280 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+        if (st.mode === 'open' && dx >= 28) {
+          setMobileDrawerOpen(true);
+          triggerHapticTick(8);
+        } else if (st.mode === 'close' && dx <= -28) {
+          setMobileDrawerOpen(false);
+          triggerHapticTick(8);
+        }
+      }
+    };
+
+    const onTouchCancel = () => {
+      edgeSwipeRef.current = null;
+    };
+
+    window.addEventListener('touchstart', onTouchStart, { passive: true });
+    window.addEventListener('touchmove', onTouchMove, { passive: true });
+    window.addEventListener('touchend', onTouchEnd, { passive: true });
+    window.addEventListener('touchcancel', onTouchCancel, { passive: true });
+    return () => {
+      window.removeEventListener('touchstart', onTouchStart);
+      window.removeEventListener('touchmove', onTouchMove);
+      window.removeEventListener('touchend', onTouchEnd);
+      window.removeEventListener('touchcancel', onTouchCancel);
+    };
+  }, [mobileDrawerOpen, playerExpanded, createSheetOpen, searchOpen]);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -306,6 +428,20 @@ export function Layout({
               <Plus size={17} strokeWidth={2} />
               {!sidebarCollapsed && <span>Créer</span>}
             </button>
+
+            {onEnterTvMode && (
+              <button
+                type="button"
+                onClick={onEnterTvMode}
+                title="Ouvrir l’interface Rodwav TV (grand écran & télécommande)"
+                className={`w-full flex items-center ${
+                  sidebarCollapsed ? 'justify-center px-0' : 'gap-3 px-3'
+                } rounded-xl py-2.5 text-sm font-medium text-slate-600 dark:text-zinc-400 hover:text-[#8C271E] dark:hover:text-[#F08B82] hover:bg-[#8C271E]/6 dark:hover:bg-[#8C271E]/14 transition cursor-pointer`}
+              >
+                <Tv size={17} strokeWidth={1.9} />
+                {!sidebarCollapsed && <span>Mode TV</span>}
+              </button>
+            )}
           </div>
         </div>
 
@@ -452,50 +588,74 @@ export function Layout({
         </div>
       </motion.aside>
 
-      {/* Mobile Spotify-Style Top Bar: ONLY visible on Accueil root */}
+      {/* Mobile Rodwav Studio Top Bar: ONLY visible on Accueil root */}
       {!hideMobileHeader && (
-        <header className="md:hidden fixed top-0 inset-x-0 z-20 pt-[calc(env(safe-area-inset-top)+8px)] bg-white/95 dark:bg-[#0e0b0b]/95 backdrop-blur-xl border-b border-slate-200/70 dark:border-white/[0.06]">
-          <div className="h-12 px-3.5 flex items-center gap-2.5">
-            {/* PFP opens Left Slide-Out Sidebar Drawer */}
-            <button
-              type="button"
-              onClick={() => setMobileDrawerOpen(true)}
-              aria-label="Ouvrir le menu"
-              title="Menu, Profil & Paramètres"
-              className="rounded-full shrink-0 active:scale-95 transition cursor-pointer"
-            >
-              {avatarSrc ? (
-                <img
-                  src={avatarSrc}
-                  alt="Menu"
-                  className="h-8 w-8 rounded-full object-cover border border-slate-200 dark:border-zinc-700"
-                />
-              ) : (
-                <span className="h-8 w-8 rounded-full bg-[#8C271E] text-white text-[11px] font-bold flex items-center justify-center">
-                  {initials}
-                </span>
-              )}
-            </button>
-
-            {/* Filter Pills */}
-            <div className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-              {HOME_FILTER_PILLS.map((pill) => {
-                const active = homeFilter === pill.id;
-                return (
-                  <button
-                    key={pill.id}
-                    type="button"
-                    onClick={() => onHomeFilterChange(pill.id)}
-                    className={`rounded-full px-3 py-1.5 text-xs font-semibold shrink-0 transition cursor-pointer ${
-                      active
-                        ? 'bg-[#8C271E] text-white shadow-xs shadow-[#8C271E]/25'
-                        : 'bg-slate-100 dark:bg-white/[0.07] text-slate-700 dark:text-zinc-200'
+        <header className="md:hidden fixed top-0 inset-x-0 z-20 pt-[calc(env(safe-area-inset-top)+8px)] bg-[#f8f5f4]/90 dark:bg-[#0b0909]/88 backdrop-blur-xl border-b border-[#8C271E]/10 dark:border-white/[0.06]">
+          <div className="h-12 px-3.5 flex items-center justify-between gap-2.5">
+            {/* Left: PFP opens Slide-Out Drawer + Rodwav Studio signature */}
+            <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => setMobileDrawerOpen(true)}
+                aria-label="Ouvrir le menu"
+                title="Menu, Profil & Paramètres"
+                className="relative rounded-full shrink-0 active:scale-95 transition cursor-pointer"
+              >
+                {avatarSrc ? (
+                  <img
+                    src={avatarSrc}
+                    alt="Menu"
+                    className="h-8 w-8 rounded-full object-cover ring-1 ring-[#8C271E]/35"
+                  />
+                ) : (
+                  <span className="h-8 w-8 rounded-full bg-[#8C271E] text-white text-[11px] font-bold flex items-center justify-center ring-1 ring-[#8C271E]/40">
+                    {initials}
+                  </span>
+                )}
+                {cloudUser && (
+                  <span
+                    className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-[#f8f5f4] dark:ring-[#0b0909] ${
+                      cloudSyncing ? 'bg-[#E04F42] animate-pulse' : 'bg-emerald-500'
                     }`}
-                  >
-                    {pill.label}
-                  </button>
-                );
-              })}
+                  />
+                )}
+              </button>
+
+              <div className="min-w-0 flex items-center gap-2">
+                <span className="text-[15px] font-bold tracking-tight text-slate-950 dark:text-zinc-50 truncate">
+                  Rodwav
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#8C271E]/10 dark:bg-[#8C271E]/22 px-2 py-0.5 font-mono text-[9.5px] font-semibold uppercase tracking-widest text-[#8C271E] dark:text-[#F08B82] shrink-0">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#8C271E] dark:bg-[#E04F42]" />
+                  Studio
+                </span>
+              </div>
+            </div>
+
+            {/* Right: Quick Drive Sync + Local Device Theme Toggle */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                disabled={drawerSyncing || autoSyncingDrive}
+                onClick={() => void handleDrawerSync()}
+                aria-label="Synchroniser Google Drive"
+                title="Synchroniser Google Drive"
+                className="h-8 w-8 rounded-full bg-slate-900/[0.05] dark:bg-white/[0.06] text-slate-700 dark:text-zinc-200 hover:text-[#8C271E] dark:hover:text-[#F08B82] flex items-center justify-center active:scale-95 disabled:opacity-50 transition cursor-pointer"
+              >
+                <RefreshCw
+                  size={14}
+                  className={drawerSyncing || autoSyncingDrive ? 'animate-spin text-[#8C271E] dark:text-[#F08B82]' : ''}
+                />
+              </button>
+              <button
+                type="button"
+                onClick={toggleTheme}
+                aria-label={state.preferences.theme === 'dark' ? 'Passer en mode clair' : 'Passer en mode sombre'}
+                title={state.preferences.theme === 'dark' ? 'Mode clair (cet appareil)' : 'Mode sombre (cet appareil)'}
+                className="h-8 w-8 rounded-full bg-slate-900/[0.05] dark:bg-white/[0.06] text-slate-700 dark:text-zinc-200 hover:text-[#8C271E] dark:hover:text-[#F08B82] flex items-center justify-center active:scale-95 transition cursor-pointer"
+              >
+                {state.preferences.theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
+              </button>
             </div>
           </div>
         </header>
@@ -651,6 +811,19 @@ export function Layout({
                   <BookOpen size={15} />
                   <span>Guide & Documentation</span>
                 </button>
+                {onEnterTvMode && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileDrawerOpen(false);
+                      onEnterTvMode();
+                    }}
+                    className="w-full flex items-center gap-3 rounded-xl px-3 py-2 text-xs font-medium text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.06] transition cursor-pointer"
+                  >
+                    <Tv size={15} className="text-[#8C271E] dark:text-[#E56B5F]" />
+                    <span>Mode TV (Grand écran)</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={toggleTheme}

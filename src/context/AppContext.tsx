@@ -82,6 +82,28 @@ import {
 const STORAGE_KEY = 'kora_app_state_v2';
 const LEGACY_KEY = 'tempo_app_state_v1';
 const OFFLINE_UID_KEY = 'rowav_offline_uid_v1';
+const LOCAL_THEME_KEY = 'rodwav_local_theme_v1';
+
+function readLocalTheme(fallback?: 'light' | 'dark'): 'light' | 'dark' {
+  if (typeof window !== 'undefined') {
+    try {
+      const saved = localStorage.getItem(LOCAL_THEME_KEY);
+      if (saved === 'dark' || saved === 'light') return saved;
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return fallback === 'light' ? 'light' : 'dark';
+}
+
+function saveLocalTheme(theme: 'light' | 'dark') {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(LOCAL_THEME_KEY, theme);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export interface ToastMessage {
   id: string;
@@ -414,8 +436,19 @@ function mergeWithSeed(parsed: Partial<AppState> | null): AppState {
 function loadInitialState(): AppState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_KEY);
-    if (!raw) return { ...createEmptyState(), updatedAt: 0 };
+    if (!raw) {
+      const empty = createEmptyState();
+      return {
+        ...empty,
+        preferences: { ...empty.preferences, theme: readLocalTheme(empty.preferences.theme) },
+        updatedAt: 0,
+      };
+    }
     const merged = mergeWithSeed(JSON.parse(raw) as Partial<AppState>);
+    merged.preferences = {
+      ...merged.preferences,
+      theme: readLocalTheme(merged.preferences.theme),
+    };
     // Always restore any in-progress workout in PAUSED mode after app close/reopen
     if (merged.preferences.activeWorkout) {
       merged.preferences = {
@@ -428,7 +461,12 @@ function loadInitialState(): AppState {
     }
     return merged;
   } catch {
-    return { ...createEmptyState(), updatedAt: 0 };
+    const empty = createEmptyState();
+    return {
+      ...empty,
+      preferences: { ...empty.preferences, theme: readLocalTheme(empty.preferences.theme) },
+      updatedAt: 0,
+    };
   }
 }
 
@@ -630,29 +668,33 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (cancelled) return;
 
         if (remote) {
-          // Always trust existing cloud studio data on sign-in, while preserving THIS device's own local UI navigation!
+          // Always trust existing cloud studio data on sign-in, while preserving THIS device's own local theme & UI navigation!
           ignoreNextPushRef.current = true;
           lastPushedUpdatedAtRef.current = remote.updatedAt || 0;
           const localLs = latestStateRef.current.preferences?.lastSession;
+          const localTheme = readLocalTheme(latestStateRef.current.preferences?.theme);
           const merged = mergeWithSeed(remote);
-          if (localLs) {
-            merged.preferences = {
-              ...merged.preferences,
-              lastSession: {
-                ...(merged.preferences.lastSession || { activeTab: 'music', savedAt: Date.now() }),
-                activeTab: localLs.activeTab,
-                musicSubTab: localLs.musicSubTab,
-                sportSubTab: localLs.sportSubTab,
-                studiesSubTab: localLs.studiesSubTab,
-                openMusicProjectId: localLs.openMusicProjectId,
-                selectedLyricsId: localLs.selectedLyricsId,
-                audioTrackId: localLs.audioTrackId,
-                audioTimeSec: localLs.audioTimeSec,
-                audioExpanded: localLs.audioExpanded,
-                scrollY: localLs.scrollY,
-              },
-            };
-          }
+          merged.preferences = {
+            ...merged.preferences,
+            theme: localTheme,
+            ...(localLs
+              ? {
+                  lastSession: {
+                    ...(merged.preferences.lastSession || { activeTab: 'music', savedAt: Date.now() }),
+                    activeTab: localLs.activeTab,
+                    musicSubTab: localLs.musicSubTab,
+                    sportSubTab: localLs.sportSubTab,
+                    studiesSubTab: localLs.studiesSubTab,
+                    openMusicProjectId: localLs.openMusicProjectId,
+                    selectedLyricsId: localLs.selectedLyricsId,
+                    audioTrackId: localLs.audioTrackId,
+                    audioTimeSec: localLs.audioTimeSec,
+                    audioExpanded: localLs.audioExpanded,
+                    scrollY: localLs.scrollY,
+                  },
+                }
+              : {}),
+          };
           setState(merged);
           const initLive = remote.preferences?.lastSession?.livePlayback ?? null;
           const initCmd = remote.preferences?.lastSession?.liveCommand ?? null;
@@ -726,25 +768,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 ignoreNextPushRef.current = true;
                 lastPushedUpdatedAtRef.current = remoteTs;
                 const localLs = latestStateRef.current.preferences?.lastSession;
+                const localTheme = readLocalTheme(latestStateRef.current.preferences?.theme);
                 const merged = mergeWithSeed(remote);
-                if (localLs) {
-                  merged.preferences = {
-                    ...merged.preferences,
-                    lastSession: {
-                      ...(merged.preferences.lastSession || { activeTab: 'music', savedAt: Date.now() }),
-                      activeTab: localLs.activeTab,
-                      musicSubTab: localLs.musicSubTab,
-                      sportSubTab: localLs.sportSubTab,
-                      studiesSubTab: localLs.studiesSubTab,
-                      openMusicProjectId: localLs.openMusicProjectId,
-                      selectedLyricsId: localLs.selectedLyricsId,
-                      audioTrackId: localLs.audioTrackId,
-                      audioTimeSec: localLs.audioTimeSec,
-                      audioExpanded: localLs.audioExpanded,
-                      scrollY: localLs.scrollY,
-                    },
-                  };
-                }
+                merged.preferences = {
+                  ...merged.preferences,
+                  theme: localTheme,
+                  ...(localLs
+                    ? {
+                        lastSession: {
+                          ...(merged.preferences.lastSession || { activeTab: 'music', savedAt: Date.now() }),
+                          activeTab: localLs.activeTab,
+                          musicSubTab: localLs.musicSubTab,
+                          sportSubTab: localLs.sportSubTab,
+                          studiesSubTab: localLs.studiesSubTab,
+                          openMusicProjectId: localLs.openMusicProjectId,
+                          selectedLyricsId: localLs.selectedLyricsId,
+                          audioTrackId: localLs.audioTrackId,
+                          audioTimeSec: localLs.audioTimeSec,
+                          audioExpanded: localLs.audioExpanded,
+                          scrollY: localLs.scrollY,
+                        },
+                      }
+                    : {}),
+                };
                 setState(merged);
                 setLastCloudSyncAt(Date.now());
                 setCloudError(null);
@@ -1959,6 +2005,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             .filter((id): id is string => Boolean(id))
         );
 
+        // Preserve any user-chosen manual title on existing song groups so adding a new Drive version
+        // NEVER reverts the song's title back to the Drive folder name!
+        const existingGroupsSnapshot = groupMusicTracks(existingTracksSnapshot);
+        const existingManualTitleByGroupKey = new Map<string, string>();
+        for (const g of existingGroupsSnapshot) {
+          const explicitTitle =
+            g.latestTrack.manualGroupTitle?.trim() ||
+            g.versions.find((v) => Boolean(v.track.manualGroupTitle?.trim()))?.track.manualGroupTitle?.trim() ||
+            g.prodTracks.find((p) => Boolean(p.track.manualGroupTitle?.trim()))?.track.manualGroupTitle?.trim();
+          if (!explicitTitle) continue;
+          existingManualTitleByGroupKey.set(g.groupKey, explicitTitle);
+          for (const entry of [...g.versions, ...g.prodTracks]) {
+            const natKey = parseTrackVersion({
+              title: entry.track.title,
+              sourceFilename: entry.track.sourceFilename,
+            }).groupKey;
+            if (natKey && !existingManualTitleByGroupKey.has(natKey)) {
+              existingManualTitleByGroupKey.set(natKey, explicitTitle);
+            }
+          }
+        }
+
         const payload = files.map((f) => {
           const cleanTitle = f.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
           const folderSongTitle =
@@ -1973,9 +2041,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const learnedRoute =
             !existingDriveIds.has(f.id) && filePrefix ? routeByPrefix.get(filePrefix) || null : null;
 
-          // IMPORTANT: Only set manualGroupTitle from folder (NEVER manualGroupKey);
-          // learnedRoute only applies to brand-new files matching an explicit user-linked prefix!
-          const effectiveGroupTitle = learnedRoute?.manualGroupTitle || folderSongTitle;
+          const naturalGroupKey = parseTrackVersion({
+            title: cleanTitle,
+            sourceFilename: f.name,
+          }).groupKey;
+          const targetGroupKey = learnedRoute?.manualGroupKey || naturalGroupKey;
+          const existingManualTitle =
+            existingManualTitleByGroupKey.get(targetGroupKey) ||
+            existingManualTitleByGroupKey.get(naturalGroupKey);
+
+          // Priority: 1) existing user manual title on this song group (NEVER overwritten by folder!)
+          //           2) learned route manual title
+          //           3) Drive song folder title (only when no manual title was ever set)
+          const effectiveGroupTitle =
+            existingManualTitle || learnedRoute?.manualGroupTitle || folderSongTitle;
           const parsed = parseTrackVersion({
             title: cleanTitle,
             sourceFilename: f.name,
@@ -3719,6 +3798,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // ===== PREFERENCES =====
   const updatePreferences = useCallback((patch: Partial<UserPreferences>) => {
+    if (patch.theme === 'dark' || patch.theme === 'light') {
+      saveLocalTheme(patch.theme);
+    }
     touch((prev) => {
       const prevName = (prev.preferences.name || '').trim();
       const nextName =
@@ -3860,13 +3942,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const toggleTheme = useCallback(() => {
-    touch((prev) => ({
-      ...prev,
-      preferences: {
-        ...prev.preferences,
-        theme: prev.preferences.theme === 'dark' ? 'light' : 'dark',
-      },
-    }));
+    ignoreNextPushRef.current = true;
+    setState((prev) => {
+      const nextTheme: 'light' | 'dark' = prev.preferences.theme === 'dark' ? 'light' : 'dark';
+      saveLocalTheme(nextTheme);
+      return {
+        ...prev,
+        preferences: {
+          ...prev.preferences,
+          theme: nextTheme,
+        },
+      };
+    });
   }, []);
 
   const resetToDemo = useCallback(() => {
