@@ -42,6 +42,7 @@ import {
 
 interface InspisStudioViewProps {
   initialTab?: 'references' | 'drafts';
+  openTabRequest?: { tab: 'references' | 'drafts'; nonce: number } | null;
   openDraftRequest?: { draftId: string; nonce: number } | null;
   resetNonce?: number;
   onOpenTrack: (groupKey: string, trackId: string) => void;
@@ -63,6 +64,7 @@ function fmtShortDate(iso?: string): string {
 
 export function InspisStudioView({
   initialTab = 'references',
+  openTabRequest = null,
   openDraftRequest = null,
   resetNonce = 0,
   onOpenTrack,
@@ -125,6 +127,13 @@ export function InspisStudioView({
   const [lyricsPickerOpen, setLyricsPickerOpen] = useState(false);
   const [editingSlotNoteId, setEditingSlotNoteId] = useState<string | null>(null);
   const [editingSlotNoteDraft, setEditingSlotNoteDraft] = useState('');
+
+  useEffect(() => {
+    if (openTabRequest) {
+      setActiveTab(openTabRequest.tab);
+      setOpenDraftId(null);
+    }
+  }, [openTabRequest?.nonce]);
 
   useEffect(() => {
     if (openDraftRequest && openDraftRequest.draftId) {
@@ -451,6 +460,11 @@ export function InspisStudioView({
               onChange={(e) =>
                 updateMusicDraft(activeDraft.id, { title: e.target.value })
               }
+              onBlur={() => {
+                if (!activeDraft.title.trim()) {
+                  updateMusicDraft(activeDraft.id, { title: 'Nouveau brouillon' });
+                }
+              }}
               placeholder="Titre du brouillon…"
               className="flex-1 min-w-0 bg-transparent text-xl sm:text-2xl font-bold tracking-tight text-slate-950 dark:text-zinc-50 outline-none border-b border-transparent focus:border-[#8C271E]/50 pb-0.5"
             />

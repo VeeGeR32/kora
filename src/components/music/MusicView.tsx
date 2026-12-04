@@ -145,6 +145,7 @@ export function MusicView({
     driveSources,
     playlists,
     likedSocialTracks,
+    musicDrafts,
     syncAllConnectedDrives,
     updateMusicTrack,
     setTrackGroupFavorite,
@@ -262,6 +263,10 @@ export function MusicView({
   const [lyricsResetNonce, setLyricsResetNonce] = useState(0);
   const [searchResetNonce, setSearchResetNonce] = useState(0);
   const [inspisResetNonce, setInspisResetNonce] = useState(0);
+  const [inspisTabRequest, setInspisTabRequest] = useState<{
+    tab: 'references' | 'drafts';
+    nonce: number;
+  } | null>(null);
   const [draftOpenRequest, setDraftOpenRequest] = useState<{
     draftId: string;
     nonce: number;
@@ -1241,6 +1246,7 @@ export function MusicView({
           trackGroups={trackGroups}
           favoriteGroups={favoriteGroups}
           lyricsDocs={state.lyricsDocs}
+          drafts={musicDrafts}
           allTracks={state.musicTracks}
           currentTrackId={player.currentTrack?.id || null}
           isPlaying={player.isPlaying}
@@ -1256,12 +1262,25 @@ export function MusicView({
             setLyricsOpenRequest({ docId, nonce: Date.now() });
             onSubTabChange('lyrics');
           }}
+          onOpenDraft={(draftId) => {
+            setReturnRootTab('dashboard');
+            updateTabStack('inspis', EMPTY_TAB_STATE);
+            setDraftOpenRequest({ draftId, nonce: Date.now() });
+            onSubTabChange('inspis');
+          }}
           onCreateProject={() => setShowNewProj(true)}
           onCreateLyricsDoc={() => {
             const newDocId = addLyricsDoc({ title: 'Nouveau texte' });
             setLyricsReturnContext({ prevSubTab: 'dashboard' });
             setLyricsOpenRequest({ docId: newDocId, nonce: Date.now() });
             onSubTabChange('lyrics');
+          }}
+          onCreateDraft={() => {
+            const newDraftId = addMusicDraft({ title: 'Nouveau brouillon' });
+            setReturnRootTab('dashboard');
+            updateTabStack('inspis', EMPTY_TAB_STATE);
+            setDraftOpenRequest({ draftId: newDraftId, nonce: Date.now() });
+            onSubTabChange('inspis');
           }}
           onShowAllProjects={() => {
             setReturnRootTab('dashboard');
@@ -1277,6 +1296,13 @@ export function MusicView({
             setLyricsOpenRequest(null);
             setLyricsReturnContext(null);
             onSubTabChange('lyrics');
+          }}
+          onShowAllDrafts={() => {
+            setReturnRootTab('dashboard');
+            updateTabStack('inspis', EMPTY_TAB_STATE);
+            setDraftOpenRequest(null);
+            setInspisTabRequest({ tab: 'drafts', nonce: Date.now() });
+            onSubTabChange('inspis');
           }}
           onOpenTrackContextMenu={handleOpenContextMenu}
           onOpenProjectContextMenu={(e, proj) => {
@@ -1564,6 +1590,7 @@ export function MusicView({
       {subTab === 'inspis' && (
         <Suspense fallback={<LazyViewFallback />}>
           <InspisStudioView
+            openTabRequest={inspisTabRequest}
             openDraftRequest={draftOpenRequest}
             resetNonce={inspisResetNonce}
             onOpenTrack={(groupKey, trackId) => setDetailTarget({ groupKey, trackId })}

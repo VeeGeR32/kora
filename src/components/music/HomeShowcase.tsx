@@ -5,6 +5,7 @@ import {
   Disc3,
   Feather,
   FileText,
+  Layers,
   ListChecks,
   MoreHorizontal,
   Pause,
@@ -13,7 +14,17 @@ import {
   RefreshCw,
   Star,
 } from 'lucide-react';
-import type { LyricsDoc, MusicPlaylist, MusicProject, MusicTrack } from '../../types';
+import type {
+  LyricsDoc,
+  MusicDraft,
+  MusicPlaylist,
+  MusicProject,
+  MusicTrack,
+} from '../../types';
+import {
+  DRAFT_STATUS_META,
+  REFERENCE_ASPECT_META,
+} from '../../lib/creativeRefs';
 import type { TrackGroup } from '../../lib/musicVersioning';
 import { getDeterministicGradientId } from '../../lib/musicVersioning';
 import {
@@ -34,6 +45,7 @@ interface HomeShowcaseProps {
   trackGroups: TrackGroup[];
   favoriteGroups: TrackGroup[];
   lyricsDocs: LyricsDoc[];
+  drafts: MusicDraft[];
   allTracks: MusicTrack[];
   currentTrackId: string | null;
   isPlaying: boolean;
@@ -45,11 +57,14 @@ interface HomeShowcaseProps {
   onOpenPlaylist: (playlistId: string) => void;
   onOpenTrack: (group: TrackGroup, trackId: string) => void;
   onOpenLyricsDoc: (docId: string) => void;
+  onOpenDraft: (draftId: string) => void;
   onCreateProject: () => void;
   onCreateLyricsDoc: () => void;
+  onCreateDraft: () => void;
   onShowAllProjects: () => void;
   onShowAllTracks: (presetFilter?: 'all' | 'favorites' | 'todo') => void;
   onShowAllLyrics: () => void;
+  onShowAllDrafts: () => void;
   onOpenTrackContextMenu: (
     e: React.MouseEvent,
     group: TrackGroup,
@@ -165,6 +180,7 @@ export function HomeShowcase({
   trackGroups,
   favoriteGroups,
   lyricsDocs,
+  drafts,
   allTracks,
   currentTrackId,
   isPlaying,
@@ -176,11 +192,14 @@ export function HomeShowcase({
   onOpenPlaylist,
   onOpenTrack,
   onOpenLyricsDoc,
+  onOpenDraft,
   onCreateProject,
   onCreateLyricsDoc,
+  onCreateDraft,
   onShowAllProjects,
   onShowAllTracks,
   onShowAllLyrics,
+  onShowAllDrafts,
   onOpenTrackContextMenu,
   onOpenProjectContextMenu,
   onOpenLyricsContextMenu,
@@ -237,6 +256,32 @@ export function HomeShowcase({
     () => trackGroups.filter((g) => g.todoTotal > 0 && g.todoDone < g.todoTotal),
     [trackGroups]
   );
+
+  const sortedDrafts = useMemo(
+    () =>
+      [...drafts].sort(
+        (a, b) =>
+          new Date(b.updatedAt || b.createdAt || 0).getTime() -
+          new Date(a.updatedAt || a.createdAt || 0).getTime()
+      ),
+    [drafts]
+  );
+
+  const projectById = useMemo(
+    () => new Map(projects.map((p) => [p.id, p])),
+    [projects]
+  );
+
+  const findGroupForDraft = (draft: MusicDraft): TrackGroup | null => {
+    if (draft.linkedTrackGroupKey) {
+      const exact = trackGroups.find((g) => g.groupKey === draft.linkedTrackGroupKey);
+      if (exact) return exact;
+    }
+    if (draft.linkedTrackId) {
+      return trackGroups.find((g) => g.allTrackIds.includes(draft.linkedTrackId!)) || null;
+    }
+    return null;
+  };
 
   const findGroupForLyrics = (doc: LyricsDoc): TrackGroup | null => {
     if (!doc.linkedTrackId) return null;
@@ -611,6 +656,163 @@ export function HomeShowcase({
             );
           })}
         </div>
+      </section>
+    );
+  };
+
+  // ===== RECENT DRAFTS (BROUILLONS RÉCENTS — CLICKABLE LIKE SONGS) =====
+  const renderRecentDraftsSection = (limit = 5) => {
+    const sliced = sortedDrafts.slice(0, limit);
+
+    return (
+      <section className="space-y-3">
+        {renderSectionHeader(
+          'En préparation',
+          'Brouillons récents',
+          sortedDrafts.length > 0 ? onShowAllDrafts : undefined,
+          <button
+            type="button"
+            onClick={onCreateDraft}
+            title="Créer un nouveau brouillon"
+            aria-label="Créer un nouveau brouillon"
+            className="h-7 px-2.5 rounded-full bg-[#8C271E]/10 dark:bg-[#8C271E]/22 text-[#8C271E] dark:text-[#F08B82] hover:bg-[#8C271E] hover:text-white inline-flex items-center gap-1 text-[11px] font-semibold transition cursor-pointer"
+          >
+            <Plus size={12} />
+            <span>Nouveau</span>
+          </button>
+        )}
+
+        {sliced.length === 0 ? (
+          <div className="tempo-card rounded-2xl p-5 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-slate-800 dark:text-zinc-100">
+                Aucun brouillon récent
+              </p>
+              <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                Assemble tes références en un brouillon et relie-le à un son ou un projet.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onCreateDraft}
+              className="inline-flex items-center gap-1 rounded-full bg-[#8C271E] text-white px-3.5 py-2 text-xs font-semibold shrink-0 cursor-pointer"
+            >
+              <Plus size={12} /> Créer
+            </button>
+          </div>
+        ) : (
+          <div className="tempo-card rounded-2xl overflow-hidden divide-y divide-slate-200/60 dark:divide-white/[0.06]">
+            {sliced.map((draft, idx) => {
+              const linkedGrp = findGroupForDraft(draft);
+              const linkedProj = draft.linkedProjectId
+                ? projectById.get(draft.linkedProjectId) || null
+                : null;
+              const statusMeta = DRAFT_STATUS_META[draft.status];
+              const isCur = Boolean(linkedGrp && currentTrackId === linkedGrp.latestTrack.id);
+              const playingThis = isCur && isPlaying;
+
+              const uniqueRoles = Array.from(
+                new Set(draft.referenceSlots.map((s) => REFERENCE_ASPECT_META[s.role].shortLabel))
+              );
+              const metaParts = [
+                draft.referenceSlots.length > 0
+                  ? `${draft.referenceSlots.length} réf${draft.referenceSlots.length > 1 ? 's' : ''}${
+                      uniqueRoles.length > 0 ? ` (${uniqueRoles.slice(0, 3).join(', ')})` : ''
+                    }`
+                  : null,
+                linkedProj ? linkedProj.title : null,
+                linkedGrp ? linkedGrp.baseTitle : null,
+                fmtShortDate(draft.updatedAt || draft.createdAt),
+              ].filter(Boolean);
+
+              return (
+                <div
+                  key={draft.id}
+                  onClick={() => onOpenDraft(draft.id)}
+                  className={`flex items-center gap-3 px-3.5 py-2.5 transition cursor-pointer ${
+                    isCur
+                      ? 'bg-[#8C271E]/[0.08] dark:bg-[#8C271E]/[0.16]'
+                      : 'hover:bg-slate-900/[0.03] dark:hover:bg-white/[0.03]'
+                  }`}
+                >
+                  <div className="w-5 text-center shrink-0">
+                    {playingThis ? (
+                      <MiniEqBars />
+                    ) : (
+                      <span
+                        className={`font-mono text-[11px] font-medium ${
+                          isCur
+                            ? 'text-[#8C271E] dark:text-[#F08B82]'
+                            : 'text-slate-400 dark:text-zinc-500'
+                        }`}
+                      >
+                        {String(idx + 1).padStart(2, '0')}
+                      </span>
+                    )}
+                  </div>
+
+                  {linkedGrp ? (
+                    <div className="h-11 w-11 rounded-lg overflow-hidden border border-slate-200/70 dark:border-white/10 shrink-0 shadow-xs">
+                      <TrackThumb group={linkedGrp} projects={projects} iconSize={16} />
+                    </div>
+                  ) : (
+                    <div className="h-11 w-11 rounded-lg bg-[#8C271E]/12 dark:bg-[#8C271E]/22 border border-[#8C271E]/20 text-[#8C271E] dark:text-[#F08B82] flex items-center justify-center shrink-0">
+                      <Layers size={17} />
+                    </div>
+                  )}
+
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <p
+                        className={`text-[13.5px] font-semibold truncate leading-snug ${
+                          isCur
+                            ? 'text-[#8C271E] dark:text-[#F08B82]'
+                            : 'text-slate-900 dark:text-zinc-100'
+                        }`}
+                      >
+                        {draft.title || 'Sans titre'}
+                      </p>
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.2 text-[9px] font-semibold shrink-0 ${statusMeta.badgeClass}`}
+                      >
+                        <span className={`h-1 w-1 rounded-full ${statusMeta.dotClass}`} />
+                        {statusMeta.label}
+                      </span>
+                    </div>
+                    <p className="font-mono text-[10.5px] text-slate-500 dark:text-zinc-400 truncate mt-0.5">
+                      {metaParts.join(' · ') || 'Brouillon'}
+                    </p>
+                  </div>
+
+                  {linkedGrp ? (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (isCur) onTogglePlay();
+                        else onPlayTrack(linkedGrp.latestTrack, [linkedGrp.latestTrack]);
+                      }}
+                      aria-label={playingThis ? 'Pause' : `Lire ${linkedGrp.baseTitle}`}
+                      className={`h-9 w-9 rounded-full flex items-center justify-center shrink-0 active:scale-95 transition cursor-pointer ${
+                        isCur
+                          ? 'bg-[#8C271E] text-white shadow-sm shadow-[#8C271E]/30'
+                          : 'bg-slate-900/[0.06] dark:bg-white/[0.07] text-slate-800 dark:text-zinc-100 hover:bg-[#8C271E] hover:text-white'
+                      }`}
+                    >
+                      {playingThis ? (
+                        <Pause size={13} fill="currentColor" />
+                      ) : (
+                        <Play size={13} fill="currentColor" className="ml-0.5" />
+                      )}
+                    </button>
+                  ) : (
+                    <ChevronRight size={15} className="text-slate-400 shrink-0" />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </section>
     );
   };
@@ -1229,6 +1431,7 @@ export function HomeShowcase({
       {homeFilter === 'all' && (
         <div className="space-y-7">
           {renderProjectsDeck('Sur l’établi', 'Projets & Playlists', projects, playlists, true)}
+          {renderRecentDraftsSection(5)}
           {renderStudioTracklist('Écoute studio', 'Derniers sons', trackGroups, 'all', 5)}
           {renderLyricsNotebook('Écriture', 'Carnet de textes', sortedLyrics, true)}
           {renderFavoritesStrip(favoriteGroups)}

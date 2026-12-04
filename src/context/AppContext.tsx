@@ -2854,14 +2854,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   ? {
                       ...d,
                       ...patch,
-                      title:
-                        'title' in patch
-                          ? (patch.title || '').trim() || d.title
-                          : d.title,
-                      notes:
-                        'notes' in patch
-                          ? (patch.notes || '').trim() || undefined
-                          : d.notes,
+                      title: 'title' in patch ? patch.title ?? '' : d.title,
+                      notes: 'notes' in patch ? patch.notes ?? '' : d.notes,
                       updatedAt: new Date().toISOString(),
                     }
                   : d
