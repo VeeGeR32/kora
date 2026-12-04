@@ -253,7 +253,7 @@ interface AppContextValue {
   updateMusicReference: (id: string, patch: Partial<MusicReference>) => void;
   deleteMusicReference: (id: string) => void;
   toggleReferenceLinkedTrack: (refId: string, groupKey: string) => void;
-  importQuickNotesAsReferences: () => { imported: number; skipped: number };
+  importQuickNotesAsReferences: (silent?: boolean) => { imported: number; skipped: number };
   addMusicDraft: (data?: {
     title?: string;
     status?: MusicDraftStatus;
@@ -2585,6 +2585,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!target) return;
       const prevRefs = snapshot?.musicReferences || [];
       const prevDrafts = snapshot?.musicDrafts || [];
+      const prevDismissed = snapshot?.dismissedQuickNoteIds || [];
 
       setState((prev) => {
         const curSession: LastSessionState = prev.preferences.lastSession || {
@@ -2593,6 +2594,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         };
         const curRefs = curSession.musicReferences || [];
         const curDrafts = curSession.musicDrafts || [];
+        const curDismissed = curSession.dismissedQuickNoteIds || [];
+        const nextDismissed =
+          target.sourceQuickNoteId && !curDismissed.includes(target.sourceQuickNoteId)
+            ? [...curDismissed, target.sourceQuickNoteId]
+            : curDismissed;
         return {
           ...prev,
           updatedAt: Math.max(Date.now(), (prev.updatedAt || 0) + 1),
@@ -2610,6 +2616,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                     }
                   : d
               ),
+              ...(nextDismissed.length > 0 ? { dismissedQuickNoteIds: nextDismissed } : {}),
               savedAt: Date.now(),
             },
           },
@@ -2631,6 +2638,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 ...curSession,
                 musicReferences: prevRefs,
                 musicDrafts: prevDrafts,
+                dismissedQuickNoteIds: prevDismissed,
                 savedAt: Date.now(),
               },
             },
@@ -2680,107 +2688,140 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
-  const importQuickNotesAsReferences = useCallback(() => {
-    const cur = latestStateRef.current;
-    const existingRefs = cur.preferences.lastSession?.musicReferences || [];
-    const existingSourceIds = new Set(
-      existingRefs.map((r) => r.sourceQuickNoteId).filter(Boolean)
-    );
-    const groups = groupMusicTracks(cur.musicTracks);
-    const trackById = new Map(cur.musicTracks.map((t) => [t.id, t]));
-    const newRefs: MusicReference[] = [];
-    let skipped = 0;
-
-    const pushNote = (
-      sourceKey: string,
-      text: string,
-      linkedTrackId?: string,
-      createdAt?: string,
-      attachGroupKey?: string
-    ) => {
-      if (existingSourceIds.has(sourceKey)) {
-        skipped += 1;
-        return;
-      }
-      existingSourceIds.add(sourceKey);
-      const refTrack = linkedTrackId ? trackById.get(linkedTrackId) : undefined;
-      const refGroup = refTrack
-        ? groups.find((g) => g.allTrackIds.includes(refTrack.id))
-        : undefined;
-      const parsed = parseQuickReferenceInput(
-        text,
-        linkedTrackId,
-        refGroup?.baseTitle || refTrack?.manualGroupTitle || refTrack?.title
+  const importQuickNotesAsReferences = useCallback(
+    (silent = false) => {
+      const cur = latestStateRef.current;
+      const existingRefs = cur.preferences.lastSession?.musicReferences || [];
+      const dismissedIds = new Set(cur.preferences.lastSession?.dismissedQuickNoteIds || []);
+      const existingSourceIds = new Set(
+        existingRefs.map((r) => r.sourceQuickNoteId).filter(Boolean)
       );
-      const nowIso = createdAt || new Date().toISOString();
-      newRefs.push({
-        id: uid('ref'),
-        title: parsed.title,
-        url: parsed.url,
-        platform: parsed.platform,
-        linkedTrackId: linkedTrackId || undefined,
-        aspects: parsed.aspects,
-        note: parsed.note,
-        linkedTrackGroupKeys: attachGroupKey ? [attachGroupKey] : undefined,
-        sourceQuickNoteId: sourceKey,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      });
-    };
+      const groups = groupMusicTracks(cur.musicTracks);
+      const trackById = new Map(cur.musicTracks.map((t) => [t.id, t]));
+      const newRefs: MusicReference[] = [];
+      let skipped = 0;
 
-    for (const proj of cur.musicProjects) {
-      for (const note of proj.quickNotes || []) {
-        pushNote(`proj:${proj.id}:${note.id}`, note.text, note.linkedTrackId, note.createdAt);
-      }
-    }
+      const pushNote = (
+        sourceKey: string,
+        text: string,
+        linkedTrackId?: string,
+        createdAt?: string,
+        attachGroupKey?: string
+      ) => {
+        if (existingSourceIds.has(sourceKey) || dismissedIds.has(sourceKey)) {
+          skipped += 1;
+          return;
+        }
+        existingSourceIds.add(sourceKey);
+        const refTrack = linkedTrackId ? trackById.get(linkedTrackId) : undefined;
+        const refGroup = refTrack
+          ? groups.find((g) => g.allTrackIds.includes(refTrack.id))
+          : undefined;
+        const parsed = parseQuickReferenceInput(
+          text,
+          linkedTrackId,
+          refGroup?.baseTitle || refTrack?.manualGroupTitle || refTrack?.title
+        );
+        const nowIso = createdAt || new Date().toISOString();
+        newRefs.push({
+          id: uid('ref'),
+          title: parsed.title,
+          url: parsed.url,
+          platform: parsed.platform,
+          linkedTrackId: linkedTrackId || undefined,
+          aspects: parsed.aspects,
+          note: parsed.note,
+          linkedTrackGroupKeys: attachGroupKey ? [attachGroupKey] : undefined,
+          sourceQuickNoteId: sourceKey,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        });
+      };
 
-    for (const grp of groups) {
-      for (const trkId of grp.allTrackIds) {
-        const trk = trackById.get(trkId);
-        if (!trk?.quickNotes?.length) continue;
-        for (const note of trk.quickNotes) {
-          pushNote(
-            `trk:${trk.id}:${note.id}`,
-            note.text,
-            note.linkedTrackId,
-            note.createdAt,
-            grp.groupKey
-          );
+      for (const proj of cur.musicProjects) {
+        for (const note of proj.quickNotes || []) {
+          pushNote(`proj:${proj.id}:${note.id}`, note.text, note.linkedTrackId, note.createdAt);
         }
       }
-    }
 
-    if (newRefs.length > 0) {
-      setState((prev) => {
-        const curSession: LastSessionState = prev.preferences.lastSession || {
-          activeTab: 'music',
-          savedAt: Date.now(),
-        };
-        const curRefs = curSession.musicReferences || [];
-        return {
-          ...prev,
-          updatedAt: Math.max(Date.now(), (prev.updatedAt || 0) + 1),
-          preferences: {
-            ...prev.preferences,
-            lastSession: {
-              ...curSession,
-              musicReferences: [...newRefs, ...curRefs],
-              savedAt: Date.now(),
+      for (const grp of groups) {
+        for (const trkId of grp.allTrackIds) {
+          const trk = trackById.get(trkId);
+          if (!trk?.quickNotes?.length) continue;
+          for (const note of trk.quickNotes) {
+            pushNote(
+              `trk:${trk.id}:${note.id}`,
+              note.text,
+              note.linkedTrackId,
+              note.createdAt,
+              grp.groupKey
+            );
+          }
+        }
+      }
+
+      if (newRefs.length > 0) {
+        setState((prev) => {
+          const curSession: LastSessionState = prev.preferences.lastSession || {
+            activeTab: 'music',
+            savedAt: Date.now(),
+          };
+          const curRefs = curSession.musicReferences || [];
+          const curSourceIds = new Set(
+            curRefs.map((r) => r.sourceQuickNoteId).filter(Boolean)
+          );
+          const uniqueNew = newRefs.filter(
+            (r) => !r.sourceQuickNoteId || !curSourceIds.has(r.sourceQuickNoteId)
+          );
+          if (uniqueNew.length === 0) return prev;
+          return {
+            ...prev,
+            updatedAt: Math.max(Date.now(), (prev.updatedAt || 0) + 1),
+            preferences: {
+              ...prev.preferences,
+              lastSession: {
+                ...curSession,
+                musicReferences: [...uniqueNew, ...curRefs],
+                savedAt: Date.now(),
+              },
             },
-          },
-        };
-      });
-      notify(
-        `${newRefs.length} référence${newRefs.length > 1 ? 's' : ''} importée${
-          newRefs.length > 1 ? 's' : ''
-        } depuis tes Pense-bête ✓`
-      );
-    } else {
-      notify('Tous tes Pense-bête sont déjà importés dans Références.');
-    }
+          };
+        });
+        if (!silent) {
+          notify(
+            `${newRefs.length} référence${newRefs.length > 1 ? 's' : ''} importée${
+              newRefs.length > 1 ? 's' : ''
+            } depuis tes Pense-bête ✓`
+          );
+        }
+      } else if (!silent) {
+        notify('Tous tes Pense-bête sont déjà importés dans Références.');
+      }
 
-    return { imported: newRefs.length, skipped };
-  }, [notify]);
+      return { imported: newRefs.length, skipped };
+    },
+    [notify]
+  );
+
+  // Automatically sync every Pense-bête (from any project or song) directly into References
+  // once cloud hydration (or local/offline boot) is complete, without manual import.
+  useEffect(() => {
+    const ready = !cloudConfigured || Boolean(lastCloudSyncAt) || (!isOnline && hasCachedOfflineSession);
+    if (!ready) return;
+    const hasAnyNotes =
+      state.musicProjects.some((p) => (p.quickNotes?.length || 0) > 0) ||
+      state.musicTracks.some((t) => (t.quickNotes?.length || 0) > 0);
+    if (!hasAnyNotes) return;
+    importQuickNotesAsReferences(true);
+  }, [
+    cloudConfigured,
+    lastCloudSyncAt,
+    isOnline,
+    hasCachedOfflineSession,
+    state.musicProjects,
+    state.musicTracks,
+    importQuickNotesAsReferences,
+  ]);
 
   const addMusicDraft = useCallback(
     (data?: {

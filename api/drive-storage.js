@@ -624,6 +624,8 @@ export default async function handler(req, res) {
         playlists: Array.isArray(body.playlists) ? body.playlists : [],
         lyricsFolders: Array.isArray(body.lyricsFolders) ? body.lyricsFolders : [],
         lyricsDocs: Array.isArray(body.lyricsDocs) ? body.lyricsDocs : [],
+        musicReferences: Array.isArray(body.musicReferences) ? body.musicReferences : [],
+        musicDrafts: Array.isArray(body.musicDrafts) ? body.musicDrafts : [],
       };
       const jsonBuf = Buffer.from(JSON.stringify(backupPayload, null, 2), 'utf8');
       const upJson = await upsertMultipartFile(

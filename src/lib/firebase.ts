@@ -457,6 +457,11 @@ function sanitizeStateForFirestore(state: AppState): Record<string, unknown> {
     if (Array.isArray(ls.musicDrafts)) {
       cleanSession.musicDrafts = ls.musicDrafts.slice(0, 200);
     }
+    if (Array.isArray(ls.dismissedQuickNoteIds)) {
+      cleanSession.dismissedQuickNoteIds = ls.dismissedQuickNoteIds
+        .filter((s): s is string => typeof s === 'string')
+        .slice(0, 500);
+    }
     cleanPreferences.lastSession = cleanSession;
   }
 
@@ -687,7 +692,14 @@ export async function pushStateToCloud(
     // Per-device UI navigation state (activeTab, musicSubTab, scrollY, audioExpanded, openMusicProjectId,
     // selectedLyricsId, audioTrackId, audioTimeSec) stays 100% LOCAL to each device so PC never jumps iPhone!
     // And Connect fields (livePlayback, liveCommand) are owned exclusively by pushLivePlaybackDelta / pushLiveCommandDelta.
-    const SHARED_SESSION_KEYS = ['driveSources', 'playlists', 'likedSocialTracks'] as const;
+    const SHARED_SESSION_KEYS = [
+      'driveSources',
+      'playlists',
+      'likedSocialTracks',
+      'musicReferences',
+      'musicDrafts',
+      'dismissedQuickNoteIds',
+    ] as const;
     for (const k of SHARED_SESSION_KEYS) {
       if (k in lsObj) {
         updateMap[`preferences.lastSession.${k}`] = lsObj[k];

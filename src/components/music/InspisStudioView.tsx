@@ -79,7 +79,6 @@ export function InspisStudioView({
     musicDrafts,
     addMusicReference,
     deleteMusicReference,
-    importQuickNotesAsReferences,
     addMusicDraft,
     updateMusicDraft,
     deleteMusicDraft,
@@ -177,25 +176,6 @@ export function InspisStudioView({
     () => state.lyricsDocs.filter((d) => !d.deletedAt),
     [state.lyricsDocs]
   );
-
-  // Count how many legacy QuickNotes are not yet imported as References
-  const unimportedQuickNotesCount = useMemo(() => {
-    const importedIds = new Set(
-      musicReferences.map((r) => r.sourceQuickNoteId).filter(Boolean)
-    );
-    let count = 0;
-    for (const proj of state.musicProjects) {
-      for (const n of proj.quickNotes || []) {
-        if (!importedIds.has(`proj:${proj.id}:${n.id}`)) count += 1;
-      }
-    }
-    for (const trk of state.musicTracks) {
-      for (const n of trk.quickNotes || []) {
-        if (!importedIds.has(`trk:${trk.id}:${n.id}`)) count += 1;
-      }
-    }
-    return count;
-  }, [musicReferences, state.musicProjects, state.musicTracks]);
 
   const resolveGroupForDraft = (draft: MusicDraft): TrackGroup | null => {
     if (draft.linkedTrackGroupKey) {
@@ -1278,28 +1258,6 @@ export function InspisStudioView({
       {/* ================= TAB 1: GLOBAL REFERENCES FOLDER ================= */}
       {activeTab === 'references' && (
         <div className="space-y-4">
-          {/* Optional Migration Banner for Legacy QuickNotes */}
-          {unimportedQuickNotesCount > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/8 px-4 py-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <Sparkles size={15} className="text-amber-500 shrink-0" />
-                <p className="text-xs text-slate-700 dark:text-zinc-200">
-                  <span className="font-semibold">
-                    {unimportedQuickNotesCount} note{unimportedQuickNotesCount > 1 ? 's' : ''}
-                  </span>{' '}
-                  trouvée{unimportedQuickNotesCount > 1 ? 's' : ''} dans tes anciens Pense-bête (sons & projets).
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => importQuickNotesAsReferences()}
-                className="rounded-xl bg-amber-500 hover:bg-amber-600 text-white px-3 py-1.5 text-xs font-semibold transition cursor-pointer shrink-0"
-              >
-                Importer dans Références
-              </button>
-            </div>
-          )}
-
           {/* Fast Inline Capture Bar */}
           <form
             onSubmit={handleQuickAddRef}

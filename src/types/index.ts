@@ -693,6 +693,7 @@ export interface LastSessionState {
   likedSocialTracks?: SocialTrackItem[];
   musicReferences?: MusicReference[];
   musicDrafts?: MusicDraft[];
+  dismissedQuickNoteIds?: string[];
   savedAt: number; // epoch ms
 }
 
