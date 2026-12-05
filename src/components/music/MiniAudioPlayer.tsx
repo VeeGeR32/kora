@@ -8,7 +8,6 @@ import {
   GripVertical,
   ListMusic,
   Loader2,
-  Monitor,
   Music2,
   Pause,
   Play,
@@ -18,11 +17,10 @@ import {
   Shuffle,
   SkipBack,
   SkipForward,
-  Smartphone,
   Star,
-  Tablet,
   Trash2,
-  Tv,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
@@ -96,6 +94,10 @@ export function MiniAudioPlayer() {
     clearUpcomingQueue,
     togglePlay,
     seek,
+    volume,
+    muted,
+    setVolume,
+    toggleMute,
     cycleRepeatMode,
     toggleShuffle,
     setExpanded,
@@ -105,10 +107,6 @@ export function MiniAudioPlayer() {
     requestOpenLyricsDoc,
     requestOpenProjectPage,
     requestOpenProfile,
-    localDevice,
-    remoteDevice,
-    isRemotePlayback,
-    transferToThisDevice,
   } = useAudioPlayer();
 
   const [blobCoverUrl, setBlobCoverUrl] = useState<string | null>(null);
@@ -482,8 +480,7 @@ export function MiniAudioPlayer() {
   const subtitle = [authorDisplayName, linkedProject?.title].filter(Boolean).join(' · ');
 
   const canPlay = Boolean(
-    isRemotePlayback ||
-      currentTrack?.mediaId ||
+    currentTrack?.mediaId ||
       currentTrack?.cloudAudioUrl ||
       currentTrack?.googleDriveFileId
   );
@@ -878,11 +875,7 @@ export function MiniAudioPlayer() {
             exit={{ opacity: 0, y: 10 }}
             transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
             onWheel={handleMiniWheel}
-            className={`fixed bottom-[calc(3.5rem+env(safe-area-inset-bottom))] md:bottom-0 inset-x-0 z-[55] w-full rounded-none border-t border-x-0 border-b-0 bg-white/96 dark:bg-[#141010]/97 text-slate-900 dark:text-white backdrop-blur-xl transition-[border-color] duration-200 overflow-visible ${
-              isRemotePlayback
-                ? 'border-emerald-500/45 shadow-[0_-4px_24px_rgba(16,185,129,0.12)]'
-                : 'border-slate-200/90 dark:border-white/10 shadow-[0_-4px_24px_rgba(0,0,0,0.08)] dark:shadow-[0_-4px_28px_rgba(0,0,0,0.5)]'
-            }`}
+            className="fixed bottom-[calc(3.5rem+env(safe-area-inset-bottom))] md:bottom-0 inset-x-0 z-[55] w-full rounded-none border-t border-x-0 border-b-0 bg-white/95 dark:bg-[#111010]/96 text-slate-900 dark:text-white backdrop-blur-xl border-slate-200/80 dark:border-white/10 shadow-[0_-4px_24px_rgba(0,0,0,0.06)] dark:shadow-[0_-4px_28px_rgba(0,0,0,0.45)] overflow-visible"
           >
             {/* Interactive Touch & Mouse Scrub Bar along Top Edge */}
             <div
@@ -922,16 +915,12 @@ export function MiniAudioPlayer() {
                 <div
                   ref={miniProgressFillRef}
                   style={{ transform: 'scaleX(0)' }}
-                  className={`h-full w-full origin-left will-change-transform ${
-                    isRemotePlayback ? 'bg-emerald-500' : 'bg-[#8C271E] dark:bg-[#E04F42]'
-                  }`}
+                  className="h-full w-full origin-left will-change-transform bg-[#8C271E] dark:bg-[#E04F42]"
                 />
                 <div
                   ref={miniProgressThumbRef}
                   style={{ left: '0%' }}
-                  className={`pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full shadow-sm transition-transform duration-100 ${
-                    isRemotePlayback ? 'bg-emerald-500' : 'bg-[#8C271E] dark:bg-[#F08B82]'
-                  } ${
+                  className={`pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full shadow-sm transition-transform duration-100 bg-[#8C271E] dark:bg-[#F08B82] ${
                     scrubbing
                       ? 'h-3.5 w-3.5 ring-4 ring-[#8C271E]/25 scale-110'
                       : 'h-2.5 w-2.5 group-hover:scale-115'
@@ -992,11 +981,6 @@ export function MiniAudioPlayer() {
                         </p>
                         {isLoadingTrack ? (
                           <div className="mt-1.5 h-2 w-20 rounded-full bg-slate-200 dark:bg-white/15 animate-pulse" />
-                        ) : isRemotePlayback && remoteDevice ? (
-                          <p className="text-[10.5px] font-medium text-emerald-600 dark:text-emerald-400 truncate mt-0.5 flex items-center gap-1">
-                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-                            <span className="truncate">{remoteDevice.name}</span>
-                          </p>
                         ) : (
                           <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate mt-0.5">
                             {subtitle}
@@ -1008,19 +992,32 @@ export function MiniAudioPlayer() {
                 </div>
               </div>
 
-              {/* Compact Spotify Transport Controls */}
+              {/* Compact Transport Controls + Desktop Volume */}
               <div className="flex items-center gap-0.5 shrink-0">
-                {isRemotePlayback && remoteDevice && (
+                <div
+                  data-mini-ctrl="true"
+                  className="hidden md:flex items-center gap-1.5 mr-2 pr-2 border-r border-slate-200/80 dark:border-white/10"
+                >
                   <button
                     type="button"
                     data-mini-ctrl="true"
-                    onClick={() => void transferToThisDevice()}
-                    title={`Transférer la lecture depuis ${remoteDevice.name} vers ${localDevice.name}`}
-                    className="h-7 px-2.5 mr-0.5 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold transition cursor-pointer shrink-0"
+                    onClick={toggleMute}
+                    aria-label={muted || volume === 0 ? 'Activer le son' : 'Couper le son'}
+                    className="h-7 w-7 rounded-full flex items-center justify-center text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white transition cursor-pointer"
                   >
-                    Ici
+                    {muted || volume === 0 ? <VolumeX size={14} /> : <Volume2 size={14} />}
                   </button>
-                )}
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.02}
+                    value={muted ? 0 : volume}
+                    onChange={(e) => setVolume(Number(e.target.value))}
+                    aria-label="Volume"
+                    className="w-16 h-1 accent-[#8C271E] cursor-pointer"
+                  />
+                </div>
 
                 <button
                   type="button"
@@ -1383,8 +1380,7 @@ export function MiniAudioPlayer() {
                           <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
                             <span ref={timeCurrentRef}>0:00</span>
 
-                            {!isRemotePlayback && (
-                              <div className="flex items-center gap-1">
+                            <div className="flex items-center gap-1">
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -1438,8 +1434,7 @@ export function MiniAudioPlayer() {
                                     <X size={9} />
                                   </button>
                                 )}
-                              </div>
-                            )}
+                            </div>
 
                             <span ref={timeTotalRef}>
                               {effectiveDuration > 0 ? fmt(effectiveDuration) : '—'}
@@ -1547,54 +1542,29 @@ export function MiniAudioPlayer() {
                         </button>
                       </div>
 
-                      {/* Slim Connect Device Pill + Mobile Queue/Close Row */}
+                      {/* Desktop Volume + Mobile Lyrics/Queue Row */}
                       <div className="flex items-center justify-between gap-2 pt-1">
-                        <div
-                          className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 min-w-0 ${
-                            isRemotePlayback && remoteDevice
-                              ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                              : 'border-slate-200/80 dark:border-white/10 bg-white/70 dark:bg-white/[0.04] text-slate-500 dark:text-zinc-400'
-                          }`}
-                        >
-                          {isRemotePlayback && remoteDevice ? (
-                            <>
-                              {remoteDevice.type === 'mobile' ? (
-                                <Smartphone size={13} className="shrink-0" />
-                              ) : remoteDevice.type === 'tablet' ? (
-                                <Tablet size={13} className="shrink-0" />
-                              ) : remoteDevice.type === 'tv' ? (
-                                <Tv size={13} className="shrink-0" />
-                              ) : (
-                                <Monitor size={13} className="shrink-0" />
-                              )}
-                              <span className="text-[11px] font-semibold truncate">
-                                {remoteDevice.name}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => void transferToThisDevice()}
-                                className="ml-1 rounded-full bg-emerald-600 text-white px-2 py-0.5 text-[10px] font-bold cursor-pointer shrink-0"
-                              >
-                                Ici
-                              </button>
-                            </>
-                          ) : (
-                            <>
-                              {localDevice.type === 'mobile' ? (
-                                <Smartphone size={12} className="shrink-0" />
-                              ) : localDevice.type === 'tablet' ? (
-                                <Tablet size={12} className="shrink-0" />
-                              ) : localDevice.type === 'tv' ? (
-                                <Tv size={12} className="shrink-0" />
-                              ) : (
-                                <Monitor size={12} className="shrink-0" />
-                              )}
-                              <span className="text-[11px] font-medium truncate">
-                                {localDevice.name}
-                              </span>
-                            </>
-                          )}
+                        <div className="hidden md:flex items-center gap-2 rounded-full border border-slate-200/80 dark:border-white/10 bg-white/70 dark:bg-white/[0.04] px-3 py-1.5">
+                          <button
+                            type="button"
+                            onClick={toggleMute}
+                            aria-label={muted || volume === 0 ? 'Activer le son' : 'Couper le son'}
+                            className="text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white transition cursor-pointer"
+                          >
+                            {muted || volume === 0 ? <VolumeX size={14} /> : <Volume2 size={14} />}
+                          </button>
+                          <input
+                            type="range"
+                            min={0}
+                            max={1}
+                            step={0.02}
+                            value={muted ? 0 : volume}
+                            onChange={(e) => setVolume(Number(e.target.value))}
+                            aria-label="Volume"
+                            className="w-24 h-1 accent-[#8C271E] cursor-pointer"
+                          />
                         </div>
+                        <div className="md:hidden" />
 
                         <div className="flex lg:hidden items-center gap-1 shrink-0">
                           <button

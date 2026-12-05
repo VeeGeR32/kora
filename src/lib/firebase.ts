@@ -31,7 +31,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { getDownloadURL, getStorage, ref, uploadBytes, type FirebaseStorage } from 'firebase/storage';
-import type { AppState, FirebaseUserConfig, LivePlaybackCommand, LivePlaybackState, MusicProject, MusicTrack } from '../types';
+import type { AppState, FirebaseUserConfig, MusicProject, MusicTrack } from '../types';
 import { groupMusicTracks } from './musicVersioning';
 import { recompressDataUrl } from './trackCover';
 
@@ -436,12 +436,6 @@ function sanitizeStateForFirestore(state: AppState): Record<string, unknown> {
     if (typeof ls.scrollY === 'number' && Number.isFinite(ls.scrollY) && ls.scrollY >= 0) {
       cleanSession.scrollY = Math.round(Math.min(100000, ls.scrollY));
     }
-    if (ls.livePlayback && typeof ls.livePlayback === 'object' && ls.livePlayback.activeDeviceId) {
-      cleanSession.livePlayback = ls.livePlayback;
-    }
-    if (ls.liveCommand && typeof ls.liveCommand === 'object' && ls.liveCommand.id) {
-      cleanSession.liveCommand = ls.liveCommand;
-    }
     if (Array.isArray(ls.driveSources)) {
       cleanSession.driveSources = ls.driveSources.slice(0, 25);
     }
@@ -654,8 +648,7 @@ export async function pushStateToCloud(
     }
   }
 
-  // Use field-level updateDoc so normal appState saves (scroll, lyrics, projects, audioTimeSec…)
-  // NEVER overwrite `preferences.lastSession.livePlayback` or `preferences.lastSession.liveCommand`!
+  // Field-level updateDoc so normal appState saves only sync shared studio data.
   // Fall back to setDoc only if the document does not exist yet (first-ever account save).
   const updateMap: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(cleanPayload)) {
@@ -688,10 +681,8 @@ export async function pushStateToCloud(
   }
   if (cleanPrefs.lastSession && typeof cleanPrefs.lastSession === 'object') {
     const lsObj = cleanPrefs.lastSession as Record<string, unknown>;
-    // ONLY sync shared studio data inside `lastSession` (driveSources, playlists, likedSocialTracks).
-    // Per-device UI navigation state (activeTab, musicSubTab, scrollY, audioExpanded, openMusicProjectId,
-    // selectedLyricsId, audioTrackId, audioTimeSec) stays 100% LOCAL to each device so PC never jumps iPhone!
-    // And Connect fields (livePlayback, liveCommand) are owned exclusively by pushLivePlaybackDelta / pushLiveCommandDelta.
+    // ONLY sync shared studio data inside `lastSession` (driveSources, playlists, likedSocialTracks, references, drafts).
+    // Per-device UI navigation & audio state stays 100% LOCAL to each device.
     const SHARED_SESSION_KEYS = [
       'driveSources',
       'playlists',
@@ -741,45 +732,6 @@ export async function pushAvatarDelta(
     patch['preferences.avatarColor'] = avatarColor.slice(0, 40);
   }
   await updateDoc(refDoc, patch);
-  return ts;
-}
-
-/** Ultra-lightweight Firestore delta write (~350 bytes) for real-time Rowav Connect active playback state.
- *  Does NOT touch top-level `updatedAt` so Connect heartbeats NEVER trigger full appState merges on other devices! */
-export async function pushLivePlaybackDelta(
-  config: FirebaseUserConfig | null | undefined,
-  uid: string,
-  livePlayback: LivePlaybackState | null
-): Promise<number> {
-  const bundle = initFirebaseClient(config);
-  const ts = Date.now();
-  if (!bundle) return ts;
-  const refDoc = doc(bundle.db, 'users', uid, 'appState', 'main');
-  const sanitized = livePlayback ? JSON.parse(JSON.stringify(livePlayback)) : null;
-  await updateDoc(refDoc, {
-    'preferences.lastSession.livePlayback': sanitized,
-  });
-  return ts;
-}
-
-/**
- * Dedicated Firestore delta write for Rowav Connect remote commands.
- * Written to `preferences.lastSession.liveCommand` (completely separate from `livePlayback`),
- * without touching `updatedAt`, so active device heartbeats can NEVER race with or overwrite commands!
- */
-export async function pushLiveCommandDelta(
-  config: FirebaseUserConfig | null | undefined,
-  uid: string,
-  liveCommand: LivePlaybackCommand | null
-): Promise<number> {
-  const bundle = initFirebaseClient(config);
-  const ts = Date.now();
-  if (!bundle) return ts;
-  const refDoc = doc(bundle.db, 'users', uid, 'appState', 'main');
-  const sanitized = liveCommand ? JSON.parse(JSON.stringify(liveCommand)) : null;
-  await updateDoc(refDoc, {
-    'preferences.lastSession.liveCommand': sanitized,
-  });
   return ts;
 }
 

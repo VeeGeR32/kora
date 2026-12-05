@@ -8,10 +8,12 @@ import {
   CloudOff,
   Disc3,
   FileText,
+  FolderOpen,
   HardDrive,
   Home,
   Layers,
   Moon,
+  Music2,
   Plus,
   RefreshCw,
   Search,
@@ -51,6 +53,27 @@ interface LayoutProps {
   onEnterTvMode?: () => void;
   children: React.ReactNode;
 }
+
+const PRIMARY_NAV: {
+  id: AppPage;
+  label: string;
+  mobileLabel: string;
+  icon: React.ComponentType<{ size?: number; strokeWidth?: number; className?: string }>;
+}[] = [
+  { id: 'dashboard', label: 'Accueil', mobileLabel: 'Accueil', icon: Home },
+  { id: 'library', label: 'Sons', mobileLabel: 'Sons', icon: Music2 },
+  { id: 'projects', label: 'Projets', mobileLabel: 'Projets', icon: FolderOpen },
+  { id: 'lyrics', label: 'Textes', mobileLabel: 'Textes', icon: FileText },
+  { id: 'inspis', label: 'Inspis', mobileLabel: 'Inspis', icon: Sparkles },
+];
+
+const MOBILE_PAGE_TITLES: Partial<Record<AppPage, string>> = {
+  dashboard: 'Rodwav',
+  library: 'Sons',
+  projects: 'Projets',
+  lyrics: 'Textes',
+  inspis: 'Inspis',
+};
 
 export function Layout({
   activePage,
@@ -103,7 +126,7 @@ export function Layout({
     if (openDrawerNonce > 0) setMobileDrawerOpen(true);
   }, [openDrawerNonce]);
 
-  // Mobile native-feeling left-edge swipe right -> open sidebar drawer (and swipe left -> close!)
+  // Mobile left-edge swipe right -> open drawer; swipe left -> close
   useEffect(() => {
     const onTouchStart = (e: TouchEvent) => {
       if (window.innerWidth >= 768) return;
@@ -114,8 +137,7 @@ export function Layout({
       const target = e.target as HTMLElement | null;
 
       if (!mobileDrawerOpen) {
-        // Trigger zone: left 42px edge of the screen
-        if (touch.clientX > 42) return;
+        if (touch.clientX > 36) return;
         if (target) {
           const tag = target.tagName;
           if (
@@ -230,7 +252,6 @@ export function Layout({
     };
   }, [sidebarCollapsed]);
 
-  // Close mobile drawer on Escape key
   useEffect(() => {
     if (!mobileDrawerOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -240,7 +261,6 @@ export function Layout({
     return () => window.removeEventListener('keydown', onKey);
   }, [mobileDrawerOpen]);
 
-  // Ctrl+B / Cmd+B toggles sidebar · Ctrl+K / Cmd+K opens Global Search
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -301,58 +321,49 @@ export function Layout({
     }
   };
 
+  const pageTitle = MOBILE_PAGE_TITLES[activePage] || 'Rodwav';
+
   return (
     <div className="min-h-[100dvh] flex flex-col md:flex-row bg-[var(--bg)] text-[var(--text)] transition-colors duration-200">
-      {/* Rodwav Signature Top Crimson Accent Bar */}
-      <div
-        aria-hidden="true"
-        className="fixed top-0 inset-x-0 h-[3px] z-[65] pointer-events-none bg-gradient-to-r from-[#6E1D16] via-[#8C271E] to-[#C23B2E]"
-      />
-
-      {/* Desktop Minimalist Collapsible Side Rail (no redundant tabs!) */}
+      {/* Desktop Minimalist Side Rail */}
       <motion.aside
         initial={false}
-        animate={{ width: sidebarCollapsed ? 72 : 240 }}
-        transition={{ type: 'spring', stiffness: 340, damping: 34, mass: 0.85 }}
-        className="hidden md:flex md:flex-col shrink-0 relative bg-white/88 dark:bg-[#120c0c]/95 backdrop-blur-xl sticky top-0 h-screen justify-between border-r border-[#8C271E]/18 dark:border-[#8C271E]/30 z-30 py-5"
+        animate={{ width: sidebarCollapsed ? 70 : 232 }}
+        transition={{ type: 'spring', stiffness: 360, damping: 36, mass: 0.85 }}
+        className="hidden md:flex md:flex-col shrink-0 relative bg-[var(--surface)]/85 dark:bg-[#0f0e0e]/92 backdrop-blur-xl sticky top-0 h-screen justify-between border-r border-[var(--border)] z-30 py-4"
       >
         <button
           type="button"
           onClick={() => setSidebarCollapsed((v) => !v)}
-          title={sidebarCollapsed ? 'Agrandir la barre latérale (Ctrl+B)' : 'Réduire la barre latérale (Ctrl+B)'}
+          title={sidebarCollapsed ? 'Agrandir (Ctrl+B)' : 'Réduire (Ctrl+B)'}
           aria-label={sidebarCollapsed ? 'Agrandir la barre latérale' : 'Réduire la barre latérale'}
-          className="absolute -right-3.5 top-7 z-40 h-7 w-7 rounded-full border border-slate-200/90 dark:border-zinc-700/90 bg-white dark:bg-[#1b1414] text-slate-500 dark:text-zinc-300 hover:text-[#8C271E] dark:hover:text-white hover:border-[#8C271E]/50 shadow-sm flex items-center justify-center transition-all hover:scale-105 active:scale-95 cursor-pointer"
+          className="absolute -right-3 top-6 z-40 h-6 w-6 rounded-full border border-[var(--border-strong)] bg-[var(--surface)] text-slate-400 hover:text-slate-900 dark:hover:text-white shadow-xs flex items-center justify-center transition cursor-pointer"
         >
-          {sidebarCollapsed ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
+          {sidebarCollapsed ? <ChevronRight size={12} /> : <ChevronLeft size={12} />}
         </button>
 
-        <div className={`space-y-4 overflow-hidden ${sidebarCollapsed ? 'px-2.5' : 'px-4'}`}>
-          {/* Brand Header */}
+        <div className={`space-y-4 overflow-hidden ${sidebarCollapsed ? 'px-2.5' : 'px-3.5'}`}>
+          {/* Brand Row */}
           <div className={`flex items-center ${sidebarCollapsed ? 'justify-center' : 'justify-between px-1.5'}`}>
             <button
               type="button"
               onClick={() => onPageChange('dashboard')}
               className="flex items-center gap-2.5 cursor-pointer min-w-0"
-              title="Rodwav Music Studio"
+              title="Rodwav Studio"
             >
-              <KoraLogo size={32} />
+              <KoraLogo size={28} />
               <AnimatePresence initial={false}>
                 {!sidebarCollapsed && (
-                  <motion.div
+                  <motion.span
                     key="brand-text"
-                    initial={{ opacity: 0, x: -6 }}
+                    initial={{ opacity: 0, x: -4 }}
                     animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0, x: -6 }}
-                    transition={{ duration: 0.16 }}
-                    className="leading-tight text-left truncate"
+                    exit={{ opacity: 0, x: -4 }}
+                    transition={{ duration: 0.14 }}
+                    className="text-[15px] font-bold tracking-tight text-slate-950 dark:text-zinc-50 truncate"
                   >
-                    <p className="text-sm font-bold tracking-tight text-slate-900 dark:text-zinc-50">
-                      Rodwav
-                    </p>
-                    <p className="text-[10px] font-medium text-[#8C271E] dark:text-[#E56B5F]">
-                      Music Studio
-                    </p>
-                  </motion.div>
+                    Rodwav
+                  </motion.span>
                 )}
               </AnimatePresence>
             </button>
@@ -361,7 +372,7 @@ export function Layout({
               <button
                 type="button"
                 onClick={() => onPageChange('settings')}
-                title={cloudUser ? `Synchronisé (${cloudUser.email})` : 'Compte & Profil'}
+                title={cloudUser ? `Synchronisé (${cloudUser.email})` : 'Compte'}
                 className="p-1.5 rounded-lg text-slate-400 hover:text-slate-800 dark:hover:text-zinc-200 cursor-pointer shrink-0"
               >
                 {cloudUser ? (
@@ -376,104 +387,75 @@ export function Layout({
             )}
           </div>
 
-          {/* Core Actions: Accueil · Rechercher · Créer */}
-          <div className="space-y-1.5 pt-1">
-            <button
-              type="button"
-              onClick={() => onPageChange('dashboard')}
-              title={sidebarCollapsed ? 'Accueil' : undefined}
-              className={`w-full flex items-center ${
-                sidebarCollapsed ? 'justify-center px-0' : 'gap-3 px-3'
-              } rounded-xl py-2.5 text-sm font-medium transition cursor-pointer ${
-                activePage === 'dashboard'
-                  ? 'bg-[#8C271E] text-white shadow-sm shadow-[#8C271E]/30'
-                  : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200 hover:bg-[#8C271E]/6 dark:hover:bg-[#8C271E]/12'
-              }`}
-            >
-              <Home size={17} strokeWidth={activePage === 'dashboard' ? 2.2 : 1.8} />
-              {!sidebarCollapsed && <span>Accueil</span>}
-            </button>
+          {/* Search Bar Trigger */}
+          <button
+            type="button"
+            onClick={() => setSearchOpen(true)}
+            title="Rechercher (Ctrl+K)"
+            className={`w-full flex items-center ${
+              sidebarCollapsed ? 'justify-center h-9 px-0' : 'justify-between px-3 py-2'
+            } rounded-xl bg-black/[0.035] dark:bg-white/[0.05] hover:bg-black/[0.06] dark:hover:bg-white/[0.08] text-slate-500 dark:text-zinc-400 text-xs font-medium transition cursor-pointer`}
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <Search size={14} className="shrink-0" />
+              {!sidebarCollapsed && <span className="truncate">Rechercher…</span>}
+            </span>
+            {!sidebarCollapsed && (
+              <kbd className="font-mono text-[9.5px] px-1.5 py-0.5 rounded bg-white/80 dark:bg-white/[0.06] text-slate-400 dark:text-zinc-500">
+                ⌘K
+              </kbd>
+            )}
+          </button>
 
-            <button
-              type="button"
-              onClick={() => onPageChange('search')}
-              title="Rechercher : sons, projets, packs & paroles (Ctrl+K)"
-              className={`w-full flex items-center ${
-                sidebarCollapsed ? 'justify-center px-0' : 'justify-between px-3'
-              } rounded-xl py-2.5 text-sm font-medium transition cursor-pointer ${
-                activePage === 'search'
-                  ? 'bg-[#8C271E] text-white shadow-sm shadow-[#8C271E]/30'
-                  : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200 hover:bg-slate-100/80 dark:hover:bg-white/[0.06]'
-              }`}
-            >
-              <span className="flex items-center gap-3 min-w-0">
-                <Search size={17} strokeWidth={activePage === 'search' ? 2.2 : 1.8} className="shrink-0" />
-                {!sidebarCollapsed && <span className="truncate">Rechercher</span>}
-              </span>
-              {!sidebarCollapsed && (
-                <kbd
-                  className={`font-mono text-[9.5px] px-1.5 py-0.5 rounded border ${
-                    activePage === 'search'
-                      ? 'bg-white/15 border-white/25 text-white'
-                      : 'bg-slate-100 dark:bg-zinc-800 border-slate-200/80 dark:border-zinc-700 text-slate-400'
+          {/* Primary 5 Studio Spaces — 1 click to everything */}
+          <nav className="space-y-0.5" aria-label="Navigation principale">
+            {PRIMARY_NAV.map((item) => {
+              const Icon = item.icon;
+              const active = activePage === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onPageChange(item.id)}
+                  title={sidebarCollapsed ? item.label : undefined}
+                  className={`w-full flex items-center ${
+                    sidebarCollapsed ? 'justify-center px-0' : 'gap-3 px-3'
+                  } rounded-xl py-2.5 text-[13.5px] font-medium transition cursor-pointer ${
+                    active
+                      ? 'bg-[#8C271E] text-white shadow-xs'
+                      : 'text-slate-600 dark:text-zinc-400 hover:text-slate-950 dark:hover:text-zinc-100 hover:bg-black/[0.035] dark:hover:bg-white/[0.05]'
                   }`}
                 >
-                  ⌘K
-                </kbd>
-              )}
-            </button>
+                  <Icon size={16} strokeWidth={active ? 2.2 : 1.8} />
+                  {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                </button>
+              );
+            })}
+          </nav>
 
-            <button
-              type="button"
-              onClick={() => onPageChange('inspis')}
-              title={sidebarCollapsed ? 'Inspis & Brouillons' : 'Dossier Références & Brouillons'}
-              className={`w-full flex items-center ${
-                sidebarCollapsed ? 'justify-center px-0' : 'gap-3 px-3'
-              } rounded-xl py-2.5 text-sm font-medium transition cursor-pointer ${
-                activePage === 'inspis'
-                  ? 'bg-[#8C271E] text-white shadow-sm shadow-[#8C271E]/30'
-                  : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200 hover:bg-[#8C271E]/6 dark:hover:bg-[#8C271E]/12'
-              }`}
-            >
-              <Sparkles size={17} strokeWidth={activePage === 'inspis' ? 2.2 : 1.8} />
-              {!sidebarCollapsed && <span>Inspis</span>}
-            </button>
-
+          {/* Subtle Create Action */}
+          <div className="pt-1">
             <button
               type="button"
               onClick={() => setCreateSheetOpen(true)}
-              title="Créer un projet, un texte, une référence ou un brouillon"
+              title="Créer un projet, texte, référence ou brouillon"
               className={`w-full flex items-center ${
-                sidebarCollapsed ? 'justify-center px-0' : 'gap-3 px-3'
-              } rounded-xl py-2.5 text-sm font-medium text-slate-600 dark:text-zinc-400 hover:text-[#8C271E] dark:hover:text-[#F08B82] hover:bg-[#8C271E]/6 dark:hover:bg-[#8C271E]/14 transition cursor-pointer`}
+                sidebarCollapsed ? 'justify-center px-0 h-9' : 'gap-2.5 px-3 py-2'
+              } rounded-xl border border-dashed border-[var(--border-strong)] text-xs font-semibold text-slate-600 dark:text-zinc-300 hover:border-[#8C271E]/60 hover:text-[#8C271E] dark:hover:text-[#F08B82] transition cursor-pointer`}
             >
-              <Plus size={17} strokeWidth={2} />
-              {!sidebarCollapsed && <span>Créer</span>}
+              <Plus size={15} strokeWidth={2.2} />
+              {!sidebarCollapsed && <span>Nouveau</span>}
             </button>
-
-            {onEnterTvMode && (
-              <button
-                type="button"
-                onClick={onEnterTvMode}
-                title="Ouvrir l’interface Rodwav TV (grand écran & télécommande)"
-                className={`w-full flex items-center ${
-                  sidebarCollapsed ? 'justify-center px-0' : 'gap-3 px-3'
-                } rounded-xl py-2.5 text-sm font-medium text-slate-600 dark:text-zinc-400 hover:text-[#8C271E] dark:hover:text-[#F08B82] hover:bg-[#8C271E]/6 dark:hover:bg-[#8C271E]/14 transition cursor-pointer`}
-              >
-                <Tv size={17} strokeWidth={1.9} />
-                {!sidebarCollapsed && <span>Mode TV</span>}
-              </button>
-            )}
           </div>
         </div>
 
-        {/* Bottom Profile, Drive & Settings Controls */}
+        {/* Bottom Profile, Drive & Utilities */}
         <div
-          className={`space-y-2.5 pt-4 border-t border-slate-100 dark:border-zinc-800/80 overflow-hidden ${
-            sidebarCollapsed ? 'px-2.5' : 'px-4'
+          className={`space-y-2 pt-3 border-t border-[var(--border)] overflow-hidden ${
+            sidebarCollapsed ? 'px-2.5' : 'px-3.5'
           } ${currentTrack ? 'pb-16' : ''}`}
         >
-          {/* Compact Desktop Drive & Sync Row */}
+          {/* Compact Drive Row */}
           <div
             className={`flex ${
               sidebarCollapsed ? 'flex-col items-center gap-1' : 'items-center gap-1.5'
@@ -482,13 +464,13 @@ export function Layout({
             <button
               type="button"
               onClick={() => onOpenDriveManager?.()}
-              title="Gérer les dossiers Google Drive connectés"
+              title="Gérer Google Drive"
               className={`${
                 sidebarCollapsed ? 'h-8 w-8 justify-center' : 'flex-1 px-2.5 py-1.5'
               } inline-flex items-center gap-1.5 rounded-lg text-[11px] font-medium transition cursor-pointer ${
                 driveSources.length === 0
                   ? 'bg-[#8C271E] text-white hover:bg-[#A32E24]'
-                  : 'border border-slate-200/80 dark:border-zinc-800 text-slate-600 dark:text-zinc-300 hover:border-[#8C271E]/50'
+                  : 'border border-[var(--border)] text-slate-600 dark:text-zinc-300 hover:border-[var(--border-strong)]'
               }`}
             >
               <HardDrive
@@ -497,7 +479,7 @@ export function Layout({
               />
               {!sidebarCollapsed && (
                 <span className="truncate">
-                  {driveSources.length === 0 ? 'Drive' : `Drives (${driveSources.length})`}
+                  {driveSources.length === 0 ? 'Connecter Drive' : `Drive (${driveSources.length})`}
                 </span>
               )}
             </button>
@@ -507,7 +489,7 @@ export function Layout({
               onClick={() => void handleDrawerSync()}
               title="Synchroniser Google Drive"
               aria-label="Synchroniser Google Drive"
-              className="h-8 w-8 rounded-lg border border-slate-200/80 dark:border-zinc-800 text-[#8C271E] dark:text-[#E56B5F] hover:border-[#8C271E]/50 inline-flex items-center justify-center shrink-0 disabled:opacity-50 transition cursor-pointer"
+              className="h-8 w-8 rounded-lg border border-[var(--border)] text-slate-500 dark:text-zinc-400 hover:text-[#8C271E] dark:hover:text-[#F08B82] inline-flex items-center justify-center shrink-0 disabled:opacity-50 transition cursor-pointer"
             >
               <RefreshCw
                 size={12}
@@ -519,33 +501,23 @@ export function Layout({
           <button
             type="button"
             onClick={() => onPageChange('profile')}
-            title="Mon Profil Artiste"
+            title="Mon Profil"
             className={`w-full flex items-center ${
               sidebarCollapsed ? 'justify-center' : 'gap-2.5'
             } rounded-xl p-1.5 transition cursor-pointer text-left ${
               activePage === 'profile'
-                ? 'bg-[#8C271E]/12 dark:bg-[#8C271E]/22'
-                : 'hover:bg-slate-100/80 dark:hover:bg-zinc-800/60'
+                ? 'bg-black/[0.05] dark:bg-white/[0.08]'
+                : 'hover:bg-black/[0.035] dark:hover:bg-white/[0.05]'
             }`}
           >
             {avatarSrc ? (
               <img
                 src={avatarSrc}
                 alt="Profil"
-                className="h-8 w-8 rounded-full object-cover shrink-0 border border-slate-200 dark:border-zinc-700"
+                className="h-7 w-7 rounded-full object-cover shrink-0 border border-[var(--border)]"
               />
             ) : (
-              <div
-                className={`h-8 w-8 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
-                  state.preferences.avatarColor === 'indigo'
-                    ? 'bg-zinc-700 text-white'
-                    : state.preferences.avatarColor === 'emerald'
-                    ? 'bg-emerald-600 text-white'
-                    : state.preferences.avatarColor === 'amber'
-                    ? 'bg-amber-500 text-white'
-                    : 'bg-[#8C271E] text-white'
-                }`}
-              >
+              <div className="h-7 w-7 rounded-full bg-[#8C271E] text-white flex items-center justify-center text-[11px] font-bold shrink-0">
                 {initials}
               </div>
             )}
@@ -554,7 +526,6 @@ export function Layout({
                 <p className="text-xs font-semibold truncate text-slate-900 dark:text-zinc-100">
                   {displayName}
                 </p>
-                <p className="text-[10px] text-slate-400 truncate">Voir mon profil</p>
               </div>
             )}
           </button>
@@ -567,123 +538,114 @@ export function Layout({
             <button
               type="button"
               onClick={toggleTheme}
-              title={state.preferences.theme === 'dark' ? 'Passer en mode clair' : 'Passer en mode sombre'}
+              title={state.preferences.theme === 'dark' ? 'Mode clair' : 'Mode sombre'}
               className={`${
-                sidebarCollapsed ? 'h-9 w-9' : 'flex-1 py-2'
-              } flex items-center justify-center gap-1.5 rounded-xl text-xs font-medium text-slate-500 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800/70 transition cursor-pointer`}
+                sidebarCollapsed ? 'h-8 w-8' : 'h-8 flex-1'
+              } flex items-center justify-center gap-1.5 rounded-lg text-[11px] font-medium text-slate-500 dark:text-zinc-400 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] transition cursor-pointer`}
             >
-              {state.preferences.theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
-              {!sidebarCollapsed && (state.preferences.theme === 'dark' ? 'Clair' : 'Sombre')}
+              {state.preferences.theme === 'dark' ? <Sun size={13} /> : <Moon size={13} />}
+              {!sidebarCollapsed && <span>{state.preferences.theme === 'dark' ? 'Clair' : 'Sombre'}</span>}
             </button>
+            {onEnterTvMode && (
+              <button
+                type="button"
+                onClick={onEnterTvMode}
+                title="Mode TV"
+                aria-label="Mode TV"
+                className="h-8 w-8 rounded-lg flex items-center justify-center text-slate-500 dark:text-zinc-400 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] transition cursor-pointer"
+              >
+                <Tv size={13} />
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onPageChange('docs')}
-              title="Guide & Documentation"
-              aria-label="Guide & Documentation"
-              className={`inline-flex items-center justify-center gap-1 rounded-xl ${
-                sidebarCollapsed ? 'h-9 w-9' : 'px-2.5 py-2'
-              } text-xs font-medium transition cursor-pointer ${
+              title="Guide"
+              aria-label="Guide"
+              className={`h-8 w-8 rounded-lg flex items-center justify-center transition cursor-pointer ${
                 activePage === 'docs'
                   ? 'bg-[#8C271E] text-white'
-                  : 'text-slate-500 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800/70'
+                  : 'text-slate-500 dark:text-zinc-400 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
               }`}
             >
-              <BookOpen size={14} />
-              {!sidebarCollapsed && <span>Guide</span>}
+              <BookOpen size={13} />
             </button>
             <button
               type="button"
               onClick={() => onPageChange('settings')}
               title="Paramètres"
               aria-label="Paramètres"
-              className={`rounded-xl ${
-                sidebarCollapsed ? 'h-9 w-9 flex items-center justify-center' : 'p-2'
-              } transition cursor-pointer ${
+              className={`h-8 w-8 rounded-lg flex items-center justify-center transition cursor-pointer ${
                 activePage === 'settings'
                   ? 'bg-[#8C271E] text-white'
-                  : 'text-slate-500 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800/70'
+                  : 'text-slate-500 dark:text-zinc-400 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
               }`}
             >
-              <Settings size={15} />
+              <Settings size={14} />
             </button>
           </div>
         </div>
       </motion.aside>
 
-      {/* Mobile Rodwav Studio Top Bar: ONLY visible on Accueil root */}
+      {/* Mobile Clean Top Bar (visible on the 5 root tabs) */}
       {!hideMobileHeader && (
-        <header className="md:hidden fixed top-0 inset-x-0 z-20 pt-[calc(env(safe-area-inset-top)+8px)] bg-[#f8f5f4]/90 dark:bg-[#0b0909]/88 backdrop-blur-xl border-b border-[#8C271E]/10 dark:border-white/[0.06]">
-          <div className="h-12 px-3.5 flex items-center justify-between gap-2.5">
-            {/* Left: PFP opens Slide-Out Drawer + Rodwav Studio signature */}
+        <header className="md:hidden fixed top-0 inset-x-0 z-20 pt-[calc(env(safe-area-inset-top)+4px)] bg-[var(--bg)]/88 backdrop-blur-xl border-b border-[var(--border)]">
+          <div className="h-12 px-3.5 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <button
                 type="button"
                 onClick={() => setMobileDrawerOpen(true)}
                 aria-label="Ouvrir le menu"
-                title="Menu, Profil & Paramètres"
                 className="relative rounded-full shrink-0 active:scale-95 transition cursor-pointer"
               >
                 {avatarSrc ? (
                   <img
                     src={avatarSrc}
                     alt="Menu"
-                    className="h-8 w-8 rounded-full object-cover ring-1 ring-[#8C271E]/35"
+                    className="h-8 w-8 rounded-full object-cover ring-1 ring-black/10 dark:ring-white/15"
                   />
                 ) : (
-                  <span className="h-8 w-8 rounded-full bg-[#8C271E] text-white text-[11px] font-bold flex items-center justify-center ring-1 ring-[#8C271E]/40">
+                  <span className="h-8 w-8 rounded-full bg-[#8C271E] text-white text-[11px] font-bold flex items-center justify-center">
                     {initials}
                   </span>
                 )}
                 {cloudUser && (
                   <span
-                    className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-[#f8f5f4] dark:ring-[#0b0909] ${
+                    className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-[var(--bg)] ${
                       cloudSyncing ? 'bg-[#E04F42] animate-pulse' : 'bg-emerald-500'
                     }`}
                   />
                 )}
               </button>
 
-              <div className="min-w-0 flex items-center gap-2">
-                <span className="text-[15px] font-bold tracking-tight text-slate-950 dark:text-zinc-50 truncate">
-                  Rodwav
-                </span>
-                <span className="inline-flex items-center gap-1 rounded-full bg-[#8C271E]/10 dark:bg-[#8C271E]/22 px-2 py-0.5 font-mono text-[9.5px] font-semibold uppercase tracking-widest text-[#8C271E] dark:text-[#F08B82] shrink-0">
-                  <span className="h-1.5 w-1.5 rounded-full bg-[#8C271E] dark:bg-[#E04F42]" />
-                  Studio
-                </span>
-              </div>
+              <span className="text-[16px] font-bold tracking-tight text-slate-950 dark:text-zinc-50 truncate">
+                {pageTitle}
+              </span>
             </div>
 
-            {/* Right: Quick Drive Sync + Local Device Theme Toggle */}
             <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
-                disabled={drawerSyncing || autoSyncingDrive}
-                onClick={() => void handleDrawerSync()}
-                aria-label="Synchroniser Google Drive"
-                title="Synchroniser Google Drive"
-                className="h-8 w-8 rounded-full bg-slate-900/[0.05] dark:bg-white/[0.06] text-slate-700 dark:text-zinc-200 hover:text-[#8C271E] dark:hover:text-[#F08B82] flex items-center justify-center active:scale-95 disabled:opacity-50 transition cursor-pointer"
+                onClick={() => onPageChange('search')}
+                aria-label="Rechercher"
+                className="h-8 w-8 rounded-full bg-black/[0.045] dark:bg-white/[0.07] text-slate-700 dark:text-zinc-200 flex items-center justify-center active:scale-95 transition cursor-pointer"
               >
-                <RefreshCw
-                  size={14}
-                  className={drawerSyncing || autoSyncingDrive ? 'animate-spin text-[#8C271E] dark:text-[#F08B82]' : ''}
-                />
+                <Search size={15} />
               </button>
               <button
                 type="button"
-                onClick={toggleTheme}
-                aria-label={state.preferences.theme === 'dark' ? 'Passer en mode clair' : 'Passer en mode sombre'}
-                title={state.preferences.theme === 'dark' ? 'Mode clair (cet appareil)' : 'Mode sombre (cet appareil)'}
-                className="h-8 w-8 rounded-full bg-slate-900/[0.05] dark:bg-white/[0.06] text-slate-700 dark:text-zinc-200 hover:text-[#8C271E] dark:hover:text-[#F08B82] flex items-center justify-center active:scale-95 transition cursor-pointer"
+                onClick={() => setCreateSheetOpen(true)}
+                aria-label="Créer"
+                className="h-8 w-8 rounded-full bg-[#8C271E] text-white flex items-center justify-center active:scale-95 transition cursor-pointer"
               >
-                {state.preferences.theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
+                <Plus size={16} strokeWidth={2.4} />
               </button>
             </div>
           </div>
         </header>
       )}
 
-      {/* Mobile Spotify-Style Slide-Out Left Sidebar Drawer (triggered by tapping PFP — no redundant nav tabs!) */}
+      {/* Mobile Slide-Out Account & Utilities Drawer */}
       <AnimatePresence>
         {mobileDrawerOpen && (
           <motion.div
@@ -691,9 +653,9 @@ export function Layout({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.18 }}
+            transition={{ duration: 0.16 }}
             onClick={() => setMobileDrawerOpen(false)}
-            className="md:hidden fixed inset-0 z-[60] bg-black/55 backdrop-blur-xs flex"
+            className="md:hidden fixed inset-0 z-[60] bg-black/50 backdrop-blur-xs flex"
           >
             <motion.aside
               key="mobile-pfp-drawer"
@@ -702,24 +664,23 @@ export function Layout({
               exit={{ x: '-100%' }}
               transition={{ type: 'spring', stiffness: 420, damping: 38, mass: 0.8 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-[280px] max-w-[82vw] h-full bg-white dark:bg-[#130e0e] border-r border-slate-200/80 dark:border-white/10 shadow-2xl flex flex-col justify-between pt-[calc(env(safe-area-inset-top)+16px)] pb-[calc(env(safe-area-inset-bottom)+18px)] px-4"
+              className="w-[276px] max-w-[82vw] h-full bg-[var(--surface)] border-r border-[var(--border)] shadow-2xl flex flex-col justify-between pt-[calc(env(safe-area-inset-top)+16px)] pb-[calc(env(safe-area-inset-bottom)+18px)] px-4"
             >
               <div className="space-y-5 overflow-y-auto">
-                {/* Profile Header */}
-                <div className="flex items-start justify-between gap-2 pb-4 border-b border-slate-100 dark:border-white/[0.08]">
+                <div className="flex items-start justify-between gap-2 pb-4 border-b border-[var(--border)]">
                   <button
                     type="button"
                     onClick={() => navigateFromDrawer('profile')}
-                    className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer group"
+                    className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
                   >
                     {avatarSrc ? (
                       <img
                         src={avatarSrc}
                         alt={displayName}
-                        className="h-12 w-12 rounded-full object-cover border border-slate-200 dark:border-zinc-700 shrink-0"
+                        className="h-11 w-11 rounded-full object-cover border border-[var(--border)] shrink-0"
                       />
                     ) : (
-                      <div className="h-12 w-12 rounded-full bg-[#8C271E] text-white text-sm font-bold flex items-center justify-center shrink-0">
+                      <div className="h-11 w-11 rounded-full bg-[#8C271E] text-white text-sm font-bold flex items-center justify-center shrink-0">
                         {initials}
                       </div>
                     )}
@@ -727,7 +688,7 @@ export function Layout({
                       <p className="text-sm font-bold text-slate-900 dark:text-zinc-50 truncate">
                         {displayName}
                       </p>
-                      <p className="text-[11px] text-[#8C271E] dark:text-[#E56B5F] font-medium">
+                      <p className="text-[11px] text-slate-500 dark:text-zinc-400">
                         Voir le profil
                       </p>
                     </div>
@@ -736,53 +697,35 @@ export function Layout({
                     type="button"
                     onClick={() => setMobileDrawerOpen(false)}
                     aria-label="Fermer le menu"
-                    className="h-8 w-8 rounded-full bg-slate-100 dark:bg-white/[0.07] text-slate-500 dark:text-zinc-400 flex items-center justify-center shrink-0 cursor-pointer"
+                    className="h-8 w-8 rounded-full bg-black/[0.05] dark:bg-white/[0.07] text-slate-500 dark:text-zinc-400 flex items-center justify-center shrink-0 cursor-pointer"
                   >
                     <X size={15} />
                   </button>
                 </div>
 
-                {/* Compact Studio Stats */}
+                {/* Compact Studio Overview */}
                 <div className="grid grid-cols-3 gap-1.5 text-center">
-                  <div className="rounded-lg bg-slate-50 dark:bg-white/[0.04] py-2 px-1">
-                    <p className="font-mono text-sm font-bold text-slate-900 dark:text-zinc-100">
-                      {projectsCount}
-                    </p>
-                    <p className="text-[10px] text-slate-400">Projets</p>
-                  </div>
-                  <div className="rounded-lg bg-slate-50 dark:bg-white/[0.04] py-2 px-1">
+                  <div className="rounded-xl bg-[var(--surface-muted)] py-2 px-1">
                     <p className="font-mono text-sm font-bold text-slate-900 dark:text-zinc-100">
                       {songGroupsCount}
                     </p>
-                    <p className="text-[10px] text-slate-400">Sons</p>
+                    <p className="text-[10px] text-slate-500 dark:text-zinc-400">Sons</p>
                   </div>
-                  <div className="rounded-lg bg-slate-50 dark:bg-white/[0.04] py-2 px-1">
+                  <div className="rounded-xl bg-[var(--surface-muted)] py-2 px-1">
+                    <p className="font-mono text-sm font-bold text-slate-900 dark:text-zinc-100">
+                      {projectsCount}
+                    </p>
+                    <p className="text-[10px] text-slate-500 dark:text-zinc-400">Projets</p>
+                  </div>
+                  <div className="rounded-xl bg-[var(--surface-muted)] py-2 px-1">
                     <p className="font-mono text-sm font-bold text-slate-900 dark:text-zinc-100">
                       {lyricsCount}
                     </p>
-                    <p className="text-[10px] text-slate-400">Textes</p>
+                    <p className="text-[10px] text-slate-500 dark:text-zinc-400">Textes</p>
                   </div>
                 </div>
 
-                {/* Sidebar Mobile Shortcut: Inspis & Brouillons */}
-                <div className="space-y-1">
-                  <button
-                    type="button"
-                    onClick={() => navigateFromDrawer('inspis')}
-                    className={`w-full flex items-center justify-between rounded-xl px-3 py-2.5 text-xs font-semibold transition cursor-pointer ${
-                      activePage === 'inspis'
-                        ? 'bg-[#8C271E]/15 text-[#8C271E] dark:text-[#F08B82]'
-                        : 'text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/[0.06]'
-                    }`}
-                  >
-                    <span className="flex items-center gap-3">
-                      <Sparkles size={15} className="text-[#8C271E] dark:text-[#E56B5F]" />
-                      <span>Inspis & Brouillons</span>
-                    </span>
-                  </button>
-                </div>
-
-                {/* Google Drive & Sync Controls */}
+                {/* Google Drive Controls */}
                 <div className="space-y-1">
                   <button
                     type="button"
@@ -790,15 +733,13 @@ export function Layout({
                       setMobileDrawerOpen(false);
                       onOpenDriveManager?.();
                     }}
-                    className="w-full flex items-center justify-between rounded-xl px-3 py-2.5 text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] transition cursor-pointer"
+                    className="w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] transition cursor-pointer"
                   >
-                    <span className="flex items-center gap-3">
-                      <HardDrive size={15} className="text-[#8C271E] dark:text-[#E56B5F]" />
-                      <span>
-                        {driveSources.length === 0
-                          ? 'Connecter un Google Drive'
-                          : `Drives connectés (${driveSources.length})`}
-                      </span>
+                    <HardDrive size={15} className="text-[#8C271E] dark:text-[#E56B5F]" />
+                    <span>
+                      {driveSources.length === 0
+                        ? 'Connecter Google Drive'
+                        : `Drives connectés (${driveSources.length})`}
                     </span>
                   </button>
 
@@ -806,7 +747,7 @@ export function Layout({
                     type="button"
                     disabled={drawerSyncing || autoSyncingDrive}
                     onClick={() => void handleDrawerSync()}
-                    className="w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] disabled:opacity-50 transition cursor-pointer"
+                    className="w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] disabled:opacity-50 transition cursor-pointer"
                   >
                     <RefreshCw
                       size={15}
@@ -825,16 +766,12 @@ export function Layout({
                 </div>
               </div>
 
-              {/* Bottom Drawer Actions: Profile, Guide, Theme, Settings */}
-              <div className="pt-3 border-t border-slate-100 dark:border-white/[0.08] space-y-1">
+              {/* Bottom Drawer Actions */}
+              <div className="pt-3 border-t border-[var(--border)] space-y-1">
                 <button
                   type="button"
                   onClick={() => navigateFromDrawer('profile')}
-                  className={`w-full flex items-center gap-3 rounded-xl px-3 py-2 text-xs font-medium transition cursor-pointer ${
-                    activePage === 'profile'
-                      ? 'bg-[#8C271E]/15 text-[#8C271E] dark:text-[#F08B82]'
-                      : 'text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.06]'
-                  }`}
+                  className="w-full flex items-center gap-3 rounded-xl px-3 py-2 text-xs font-medium text-slate-600 dark:text-zinc-300 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] transition cursor-pointer"
                 >
                   <User size={15} />
                   <span>Mon Profil</span>
@@ -842,14 +779,10 @@ export function Layout({
                 <button
                   type="button"
                   onClick={() => navigateFromDrawer('docs')}
-                  className={`w-full flex items-center gap-3 rounded-xl px-3 py-2 text-xs font-medium transition cursor-pointer ${
-                    activePage === 'docs'
-                      ? 'bg-[#8C271E]/15 text-[#8C271E] dark:text-[#F08B82]'
-                      : 'text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.06]'
-                  }`}
+                  className="w-full flex items-center gap-3 rounded-xl px-3 py-2 text-xs font-medium text-slate-600 dark:text-zinc-300 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] transition cursor-pointer"
                 >
                   <BookOpen size={15} />
-                  <span>Guide & Documentation</span>
+                  <span>Guide</span>
                 </button>
                 {onEnterTvMode && (
                   <button
@@ -858,30 +791,24 @@ export function Layout({
                       setMobileDrawerOpen(false);
                       onEnterTvMode();
                     }}
-                    className="w-full flex items-center gap-3 rounded-xl px-3 py-2 text-xs font-medium text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.06] transition cursor-pointer"
+                    className="w-full flex items-center gap-3 rounded-xl px-3 py-2 text-xs font-medium text-slate-600 dark:text-zinc-300 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] transition cursor-pointer"
                   >
-                    <Tv size={15} className="text-[#8C271E] dark:text-[#E56B5F]" />
-                    <span>Mode TV (Grand écran)</span>
+                    <Tv size={15} />
+                    <span>Mode TV</span>
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={toggleTheme}
-                  className="w-full flex items-center gap-3 rounded-xl px-3 py-2 text-xs font-medium text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.06] transition cursor-pointer"
+                  className="w-full flex items-center gap-3 rounded-xl px-3 py-2 text-xs font-medium text-slate-600 dark:text-zinc-300 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] transition cursor-pointer"
                 >
                   {state.preferences.theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
-                  <span>
-                    {state.preferences.theme === 'dark' ? 'Mode clair' : 'Mode sombre'}
-                  </span>
+                  <span>{state.preferences.theme === 'dark' ? 'Mode clair' : 'Mode sombre'}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => navigateFromDrawer('settings')}
-                  className={`w-full flex items-center gap-3 rounded-xl px-3 py-2 text-xs font-medium transition cursor-pointer ${
-                    activePage === 'settings'
-                      ? 'bg-[#8C271E]/15 text-[#8C271E] dark:text-[#F08B82]'
-                      : 'text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.06]'
-                  }`}
+                  className="w-full flex items-center gap-3 rounded-xl px-3 py-2 text-xs font-medium text-slate-600 dark:text-zinc-300 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] transition cursor-pointer"
                 >
                   <Settings size={15} />
                   <span>Paramètres</span>
@@ -892,72 +819,50 @@ export function Layout({
         )}
       </AnimatePresence>
 
-      {/* Full-Width Standalone Music Main Workspace */}
+      {/* Main Content Container */}
       <main
-        className={`flex-1 min-w-0 px-3.5 sm:px-7 lg:px-10 ${
+        className={`flex-1 min-w-0 px-4 sm:px-7 lg:px-10 ${
           hasFixedBackButton
             ? 'pt-[calc(3.5rem+env(safe-area-inset-top))] md:pt-14'
             : hideMobileHeader
-            ? 'pt-[calc(0.9rem+env(safe-area-inset-top))] md:pt-6'
-            : 'pt-[calc(4.15rem+env(safe-area-inset-top))] md:pt-6'
-        } max-w-7xl w-full mx-auto ${
-          currentTrack ? 'pb-36 md:pb-24' : 'pb-20 md:pb-10'
+            ? 'pt-[calc(0.9rem+env(safe-area-inset-top))] md:pt-7'
+            : 'pt-[calc(3.9rem+env(safe-area-inset-top))] md:pt-7'
+        } max-w-6xl w-full mx-auto ${
+          currentTrack ? 'pb-36 md:pb-24' : 'pb-22 md:pb-12'
         }`}
       >
         {children}
       </main>
 
-      {/* Persistent Global Full-Width Docked Mini Audio Player */}
+      {/* Persistent Global Docked Audio Player */}
       <MiniAudioPlayer />
 
-      {/* Mobile 3-Item Bottom Navigation Bar: Accueil · Rechercher · Créer */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-[56] bg-white/96 dark:bg-[#0e0b0b]/97 backdrop-blur-xl border-t border-slate-200/80 dark:border-white/10 pb-[env(safe-area-inset-bottom)]">
-        <div className="h-14 px-2 flex items-center justify-around">
-          <button
-            type="button"
-            onClick={() => onPageChange('dashboard')}
-            className={`flex-1 flex flex-col items-center justify-center gap-0.5 py-1 text-[10px] font-semibold transition cursor-pointer ${
-              activePage === 'dashboard'
-                ? 'text-[#8C271E] dark:text-[#F08B82]'
-                : 'text-slate-500 dark:text-zinc-400'
-            }`}
-          >
-            <Home
-              size={20}
-              strokeWidth={activePage === 'dashboard' ? 2.3 : 1.8}
-            />
-            <span>Accueil</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onPageChange('search')}
-            className={`flex-1 flex flex-col items-center justify-center gap-0.5 py-1 text-[10px] font-semibold transition cursor-pointer ${
-              activePage === 'search'
-                ? 'text-[#8C271E] dark:text-[#F08B82]'
-                : 'text-slate-500 dark:text-zinc-400'
-            }`}
-          >
-            <Search size={20} strokeWidth={activePage === 'search' ? 2.3 : 1.8} />
-            <span>Rechercher</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setCreateSheetOpen(true)}
-            className={`flex-1 flex flex-col items-center justify-center gap-0.5 py-1 text-[10px] font-semibold transition cursor-pointer ${
-              createSheetOpen
-                ? 'text-[#8C271E] dark:text-[#F08B82]'
-                : 'text-slate-500 dark:text-zinc-400'
-            }`}
-          >
-            <Plus size={21} strokeWidth={2} />
-            <span>Créer</span>
-          </button>
+      {/* Mobile 5-Tab Direct Bottom Navigation Bar */}
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-[56] bg-[var(--surface)]/95 backdrop-blur-xl border-t border-[var(--border)] pb-[env(safe-area-inset-bottom)]">
+        <div className="h-14 px-1 flex items-center justify-around">
+          {PRIMARY_NAV.map((item) => {
+            const Icon = item.icon;
+            const active = activePage === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onPageChange(item.id)}
+                className={`flex-1 flex flex-col items-center justify-center gap-0.5 py-1 text-[10px] font-medium transition cursor-pointer ${
+                  active
+                    ? 'text-[#8C271E] dark:text-[#F08B82] font-semibold'
+                    : 'text-slate-400 dark:text-zinc-500'
+                }`}
+              >
+                <Icon size={19} strokeWidth={active ? 2.2 : 1.75} />
+                <span>{item.mobileLabel}</span>
+              </button>
+            );
+          })}
         </div>
       </nav>
 
-      {/* Spotify-Style "Créer" Action Sheet */}
+      {/* Minimalist Create Sheet */}
       <AnimatePresence>
         {createSheetOpen && (
           <motion.div
@@ -965,102 +870,68 @@ export function Layout({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.15 }}
+            transition={{ duration: 0.14 }}
             onClick={() => setCreateSheetOpen(false)}
-            className="fixed inset-0 z-[62] bg-black/55 backdrop-blur-xs flex items-end md:items-center justify-center p-3 md:p-4"
+            className="fixed inset-0 z-[62] bg-black/50 backdrop-blur-xs flex items-end md:items-center justify-center p-3 md:p-4"
           >
             <motion.div
               key="create-sheet-panel"
-              initial={{ opacity: 0, y: 24 }}
+              initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 18 }}
-              transition={{ type: 'spring', stiffness: 450, damping: 36 }}
+              exit={{ opacity: 0, y: 14 }}
+              transition={{ type: 'spring', stiffness: 460, damping: 38 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#191414] border border-slate-200/80 dark:border-white/10 shadow-2xl p-2 mb-[calc(3.75rem+env(safe-area-inset-bottom))] md:mb-0 space-y-1"
+              className="w-full max-w-sm rounded-2xl bg-[var(--surface)] border border-[var(--border)] shadow-2xl p-2 mb-[calc(3.75rem+env(safe-area-inset-bottom))] md:mb-0 space-y-0.5"
             >
-              <button
-                type="button"
-                onClick={() => {
-                  setCreateSheetOpen(false);
-                  onCreateProject?.();
-                }}
-                className="w-full flex items-center gap-3.5 rounded-xl px-3.5 py-3 text-left hover:bg-slate-100 dark:hover:bg-white/[0.06] transition cursor-pointer"
-              >
-                <span className="h-11 w-11 rounded-full bg-[#8C271E]/15 text-[#8C271E] dark:text-[#F08B82] flex items-center justify-center shrink-0">
-                  <Disc3 size={20} />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-sm font-bold text-slate-900 dark:text-white">
-                    Projet ou Playlist
-                  </p>
-                  <p className="text-xs text-slate-500 dark:text-zinc-400">
-                    Single, EP, Album, Mixtape ou playlist perso.
-                  </p>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setCreateSheetOpen(false);
-                  onCreateLyricsDoc?.();
-                }}
-                className="w-full flex items-center gap-3.5 rounded-xl px-3.5 py-3 text-left hover:bg-slate-100 dark:hover:bg-white/[0.06] transition cursor-pointer"
-              >
-                <span className="h-11 w-11 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                  <FileText size={19} />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-sm font-bold text-slate-900 dark:text-white">
-                    Nouveau texte
-                  </p>
-                  <p className="text-xs text-slate-500 dark:text-zinc-400">
-                    Écrire un couplet, un refrain ou une idée libre.
-                  </p>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setCreateSheetOpen(false);
-                  onCreateReference?.();
-                }}
-                className="w-full flex items-center gap-3.5 rounded-xl px-3.5 py-3 text-left hover:bg-slate-100 dark:hover:bg-white/[0.06] transition cursor-pointer"
-              >
-                <span className="h-11 w-11 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-                  <Sparkles size={19} />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-sm font-bold text-slate-900 dark:text-white">
-                    Nouvelle référence
-                  </p>
-                  <p className="text-xs text-slate-500 dark:text-zinc-400">
-                    Ajouter un lien (Insta, TikTok, Spotify…), un son ou une idée.
-                  </p>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setCreateSheetOpen(false);
-                  onCreateDraft?.();
-                }}
-                className="w-full flex items-center gap-3.5 rounded-xl px-3.5 py-3 text-left hover:bg-slate-100 dark:hover:bg-white/[0.06] transition cursor-pointer"
-              >
-                <span className="h-11 w-11 rounded-full bg-violet-500/15 text-violet-600 dark:text-violet-400 flex items-center justify-center shrink-0">
-                  <Layers size={19} />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-sm font-bold text-slate-900 dark:text-white">
-                    Nouveau brouillon
-                  </p>
-                  <p className="text-xs text-slate-500 dark:text-zinc-400">
-                    Piocher dans tes références et relier un son ou un projet.
-                  </p>
-                </div>
-              </button>
+              {[
+                {
+                  icon: Disc3,
+                  title: 'Projet ou Playlist',
+                  desc: 'Single, EP, Album, Mixtape ou playlist.',
+                  action: () => onCreateProject?.(),
+                },
+                {
+                  icon: FileText,
+                  title: 'Nouveau texte',
+                  desc: 'Couplet, refrain ou idée libre.',
+                  action: () => onCreateLyricsDoc?.(),
+                },
+                {
+                  icon: Sparkles,
+                  title: 'Nouvelle référence',
+                  desc: 'Lien (Insta, TikTok, Spotify…), son ou idée.',
+                  action: () => onCreateReference?.(),
+                },
+                {
+                  icon: Layers,
+                  title: 'Nouveau brouillon',
+                  desc: 'Assembler des références autour d’une piste.',
+                  action: () => onCreateDraft?.(),
+                },
+              ].map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.title}
+                    type="button"
+                    onClick={() => {
+                      setCreateSheetOpen(false);
+                      item.action();
+                    }}
+                    className="w-full flex items-center gap-3.5 rounded-xl px-3.5 py-3 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.05] transition cursor-pointer"
+                  >
+                    <span className="h-10 w-10 rounded-xl bg-[#8C271E]/10 dark:bg-[#8C271E]/20 text-[#8C271E] dark:text-[#F08B82] flex items-center justify-center shrink-0">
+                      <Icon size={18} />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                        {item.title}
+                      </p>
+                      <p className="text-xs text-slate-500 dark:text-zinc-400">{item.desc}</p>
+                    </div>
+                  </button>
+                );
+              })}
             </motion.div>
           </motion.div>
         )}
@@ -1069,19 +940,19 @@ export function Layout({
       {/* Global Search Modal (Ctrl+K) */}
       <GlobalSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
 
-      {/* Floating Undo Toast */}
+      {/* Floating Toast */}
       <AnimatePresence>
         {toast && (
           <motion.div
             key={toast.id}
-            initial={{ opacity: 0, y: 18, scale: 0.96 }}
+            initial={{ opacity: 0, y: 16, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 12, scale: 0.96 }}
+            exit={{ opacity: 0, y: 10, scale: 0.96 }}
             className={`fixed ${
               currentTrack
                 ? 'bottom-[calc(7.5rem+env(safe-area-inset-bottom))] md:bottom-20'
                 : 'bottom-[calc(4.25rem+env(safe-area-inset-bottom))] md:bottom-6'
-            } right-4 md:right-6 z-[58] flex items-center gap-3 rounded-2xl bg-[#8C271E] text-white px-4 py-2.5 text-xs font-medium shadow-xl shadow-[#8C271E]/30 border border-white/15`}
+            } right-4 md:right-6 z-[58] flex items-center gap-3 rounded-xl bg-slate-950 dark:bg-zinc-900 text-white px-4 py-2.5 text-xs font-medium shadow-xl border border-white/10`}
           >
             <span>{toast.text}</span>
             {toast.undo && (
@@ -1091,7 +962,7 @@ export function Layout({
                   toast.undo?.();
                   dismissToast();
                 }}
-                className="inline-flex items-center gap-1 rounded-lg bg-white/15 dark:bg-black/10 px-2 py-1 text-[11px] font-semibold cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-lg bg-white/15 px-2 py-1 text-[11px] font-semibold cursor-pointer"
               >
                 <Undo2 size={11} /> Annuler
               </button>

@@ -37,7 +37,7 @@ const SECTIONS: { id: DocSectionId; label: string }[] = [
   { id: 'tracks', label: '2. Sons, Versions & Prods' },
   { id: 'projects', label: '3. Projets & Packs' },
   { id: 'lyrics', label: '4. Textes & Mesures' },
-  { id: 'player', label: '5. Lecteur & Connect' },
+  { id: 'player', label: '5. Lecteur audio' },
 ];
 
 export function DocumentationPage({
@@ -401,7 +401,7 @@ export function DocumentationPage({
         </section>
       )}
 
-      {/* ================= 5. LECTEUR & RODWAV CONNECT ================= */}
+      {/* ================= 5. LECTEUR AUDIO ================= */}
       {show('player') && (
         <section className="tempo-card rounded-3xl p-5 sm:p-6 space-y-4">
           <div className="flex items-center gap-3">
@@ -410,10 +410,10 @@ export function DocumentationPage({
             </div>
             <div>
               <h2 className="text-base font-bold text-slate-900 dark:text-zinc-50">
-                5. Lecteur audio, paroles live & Rodwav Connect
+                5. Lecteur audio & paroles live
               </h2>
               <p className="text-xs text-slate-400">
-                Écoute fluide façon Spotify, paroles intégrées et télécommande instantanée entre tes onglets et appareils.
+                Écoute locale fluide sur chaque appareil, cache hors-ligne et paroles intégrées.
               </p>
             </div>
           </div>
@@ -421,11 +421,11 @@ export function DocumentationPage({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
             <div className="rounded-2xl border border-slate-200/80 dark:border-zinc-800 p-4 space-y-1.5">
               <p className="font-semibold text-slate-900 dark:text-zinc-100 flex items-center gap-1.5">
-                <Smartphone size={13} className="text-emerald-500" />
-                Rodwav Connect (multi-onglets & PC ↔ iPhone)
+                <Smartphone size={13} className="text-[#8C271E]" />
+                Écoute indépendante & hors-ligne
               </p>
               <p className="text-slate-500 dark:text-zinc-400 leading-relaxed">
-                Lance un son sur ton PC et mets pause, change de titre ou transfère le son sur ton iPhone (ou un autre onglet) instantanément. Tes onglets ouverts et ton scroll restent <strong>indépendants sur chaque appareil</strong>.
+                Chaque appareil joue tes morceaux localement sans conflit. Les titres lus sont mis en cache automatiquement pour une reprise instantanée, même hors connexion.
               </p>
             </div>
 

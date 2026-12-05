@@ -21,7 +21,6 @@ import { useApp } from '../../context/AppContext';
 import { useAudioPlayer } from '../../context/AudioPlayerContext';
 import { groupMusicTracks } from '../../lib/musicVersioning';
 import { resolveEffectiveTrackCover } from '../../lib/trackCover';
-import { setLocalDeviceTvOverride } from '../../lib/deviceIdentity';
 import { requestScreenWakeLock } from '../../lib/tvMode';
 import {
   focusFirstTvElement,
@@ -62,7 +61,7 @@ const TV_NAV_ITEMS: { id: TvTab; label: string; icon: React.ComponentType<{ size
   { id: 'library', label: 'Sons', icon: ListMusic },
   { id: 'lyrics', label: 'Textes', icon: FileText },
   { id: 'search', label: 'Rechercher', icon: Search },
-  { id: 'settings', label: 'TV & Connect', icon: Sliders },
+  { id: 'settings', label: 'Paramètres TV', icon: Sliders },
 ];
 
 export function TvApp({ onExitTvMode }: TvAppProps) {
@@ -93,9 +92,6 @@ export function TvApp({ onExitTvMode }: TvAppProps) {
     setVolume,
     toggleMute,
     restoreTrack,
-    remoteDevice,
-    isRemotePlayback,
-    transferToThisDevice,
   } = useAudioPlayer();
 
   const [activeTab, setActiveTab] = useState<TvTab>('home');
@@ -129,14 +125,6 @@ export function TvApp({ onExitTvMode }: TvAppProps) {
   const localRestoredRef = useRef(false);
   const cinemaIdleTimerRef = useRef<number | null>(null);
 
-  // Mark device identity as TV for Rowav Connect
-  useEffect(() => {
-    setLocalDeviceTvOverride(true);
-    return () => {
-      setLocalDeviceTvOverride(false);
-    };
-  }, []);
-
   // Live living-room clock
   useEffect(() => {
     const tick = () =>
@@ -150,7 +138,7 @@ export function TvApp({ onExitTvMode }: TvAppProps) {
     const ls = state.preferences.lastSession;
     if (!ls || localRestoredRef.current) return;
     localRestoredRef.current = true;
-    if (ls.audioTrackId && !isPlaying && !isRemotePlayback) {
+    if (ls.audioTrackId && !isPlaying) {
       const found = state.musicTracks.find((t) => t.id === ls.audioTrackId);
       if (found && currentTrack?.id !== found.id) {
         restoreTrack(found, ls.audioTimeSec || 0, false);
@@ -544,18 +532,6 @@ export function TvApp({ onExitTvMode }: TvAppProps) {
               <Tv size={14} className="text-[#F5A8A0]" />
               <span>Rodwav TV</span>
             </span>
-            {isRemotePlayback && remoteDevice && (
-              <button
-                type="button"
-                data-tv-focusable="true"
-                data-tv-scale="pill"
-                onClick={() => void transferToThisDevice()}
-                className="inline-flex items-center gap-2 rounded-full bg-emerald-500/20 border border-emerald-400/40 px-3.5 py-1 text-xs font-bold text-emerald-200 cursor-pointer"
-              >
-                <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                <span>Connecté à {remoteDevice.name} · Basculer sur TV</span>
-              </button>
-            )}
           </div>
 
           <div className="flex items-center gap-4 shrink-0">
@@ -1079,7 +1055,7 @@ export function TvApp({ onExitTvMode }: TvAppProps) {
                     <h2 className="text-2xl font-bold text-white">Ton studio TV est prêt</h2>
                     <p className="text-base text-zinc-400 max-w-xl mx-auto">
                       Connecte ton dossier Google Drive depuis ton téléphone ou PC, ou lance une
-                      synchronisation dans l’onglet TV &amp; Connect.
+                      synchronisation dans l’onglet Paramètres TV.
                     </p>
                   </div>
                 )}

@@ -86,10 +86,46 @@ export async function getMediaObjectUrl(id: string): Promise<string | null> {
   const cached = objectUrlCache.get(id);
   if (cached) return cached;
   const item = await getMediaBlob(id);
-  if (!item) return null;
+  if (!item || !item.blob || item.blob.size === 0) return null;
+  // Guard against corrupt HTML/JSON error responses accidentally cached earlier
+  const mime = (item.blob.type || item.mimeType || '').toLowerCase();
+  if (mime.startsWith('text/html') || mime.startsWith('application/json')) {
+    void deleteMediaBlob(id);
+    return null;
+  }
   const url = URL.createObjectURL(item.blob);
   objectUrlCache.set(id, url);
   return url;
+}
+
+export function invalidateMediaObjectUrl(id: string, revoke = true): void {
+  const existingUrl = objectUrlCache.get(id);
+  if (existingUrl) {
+    objectUrlCache.delete(id);
+    if (revoke) {
+      try {
+        URL.revokeObjectURL(existingUrl);
+      } catch {
+        // ignore
+      }
+    }
+  }
+}
+
+export function revokeMediaObjectUrlByUrl(url: string): void {
+  if (!url) return;
+  for (const [key, cachedUrl] of objectUrlCache.entries()) {
+    if (cachedUrl === url) {
+      objectUrlCache.delete(key);
+    }
+  }
+  if (url.startsWith('blob:')) {
+    try {
+      URL.revokeObjectURL(url);
+    } catch {
+      // ignore
+    }
+  }
 }
 
 export async function deleteMediaBlob(id: string): Promise<void> {

@@ -123,8 +123,6 @@ interface SearchPageProps {
 
 export function SearchPage({
   resetNonce = 0,
-  avatarSrc,
-  initials,
   projects,
   playlists,
   trackGroups,
@@ -133,7 +131,6 @@ export function SearchPage({
   allTracks,
   currentTrackId,
   isPlaying,
-  onOpenMobileDrawer,
   onPlayTrack,
   onTogglePlay,
   onOpenTrack,
@@ -333,31 +330,6 @@ export function SearchPage({
     );
   };
 
-  const latestTrackCover = useMemo(() => {
-    const first = trackGroups[0];
-    if (!first) return null;
-    const eff = resolveEffectiveTrackCover(
-      first.latestTrack,
-      projects,
-      first.groupKey,
-      first.versions.map((v) => v.track)
-    );
-    return eff.coverDataUrl || eff.cloudCoverUrl || null;
-  }, [trackGroups, projects]);
-
-  const latestProjectCover = projects[0]?.coverDataUrl || null;
-  const favTrackCover = useMemo(() => {
-    const first = favoriteGroups[0];
-    if (!first) return null;
-    const eff = resolveEffectiveTrackCover(
-      first.latestTrack,
-      projects,
-      first.groupKey,
-      first.versions.map((v) => v.track)
-    );
-    return eff.coverDataUrl || eff.cloudCoverUrl || null;
-  }, [favoriteGroups, projects]);
-
   const isTypingMode = searchFocused || query.trim().length > 0;
 
   const browseCards = [
@@ -365,8 +337,6 @@ export function SearchPage({
       id: 'all-tracks',
       label: 'Tous les sons',
       count: `${trackGroups.length}`,
-      bg: 'from-[#9A2A20] to-[#6E1A13]',
-      cover: latestTrackCover,
       icon: Disc3,
       onClick: () => onBrowseAllTracks('all'),
     },
@@ -374,8 +344,6 @@ export function SearchPage({
       id: 'projects',
       label: 'Projets',
       count: `${projects.length + playlists.length}`,
-      bg: 'from-[#5B21B6] to-[#3B0764]',
-      cover: latestProjectCover,
       icon: FolderOpen,
       onClick: onBrowseAllProjects,
     },
@@ -383,8 +351,6 @@ export function SearchPage({
       id: 'favorites',
       label: 'Favoris',
       count: `${favoriteGroups.length}`,
-      bg: 'from-[#B45309] to-[#78350F]',
-      cover: favTrackCover,
       icon: Star,
       onClick: () => onBrowseAllTracks('favorites'),
     },
@@ -392,8 +358,6 @@ export function SearchPage({
       id: 'lyrics',
       label: 'Textes',
       count: `${activeLyrics.length}`,
-      bg: 'from-[#0F766E] to-[#115E59]',
-      cover: null,
       icon: FileText,
       onClick: onBrowseAllLyrics,
     },
@@ -401,8 +365,6 @@ export function SearchPage({
       id: 'todo',
       label: 'À travailler',
       count: `${todoCount}`,
-      bg: 'from-[#BE123C] to-[#881337]',
-      cover: null,
       icon: ListChecks,
       onClick: () => onBrowseAllTracks('todo'),
     },
@@ -410,8 +372,6 @@ export function SearchPage({
       id: 'archived',
       label: 'Archives',
       count: `${archivedCount}`,
-      bg: 'from-[#334155] to-[#1E293B]',
-      cover: null,
       icon: Archive,
       onClick: () => onBrowseAllTracks('archived'),
     },
@@ -419,51 +379,22 @@ export function SearchPage({
 
   return (
     <div className="space-y-4">
-      {/* Header shown in Search Menu (Browse Mode) */}
+      {/* Clean Header */}
       {!isTypingMode && (
         <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => onOpenMobileDrawer?.()}
-            aria-label="Ouvrir le menu"
-            className="md:hidden rounded-full shrink-0 active:scale-95 transition cursor-pointer"
-          >
-            {avatarSrc ? (
-              <img
-                src={avatarSrc}
-                alt="Menu"
-                className="h-8 w-8 rounded-full object-cover border border-slate-200 dark:border-zinc-700"
-              />
-            ) : (
-              <span className="h-8 w-8 rounded-full bg-[#8C271E] text-white text-[11px] font-bold flex items-center justify-center">
-                {initials}
-              </span>
-            )}
-          </button>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
             Rechercher
           </h1>
         </div>
       )}
 
-      {/* Single Persistent Real Input — 1 single tap immediately opens mobile keyboard! */}
+      {/* Single Persistent Real Input */}
       <div key="search-bar-row" className="flex items-center gap-2.5">
         <div
           onClick={() => inputRef.current?.focus()}
-          className={`flex-1 flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 transition cursor-text ${
-            isTypingMode
-              ? 'bg-slate-100 dark:bg-zinc-900 border border-[#8C271E]/35 dark:border-white/15'
-              : 'bg-slate-900/6 dark:bg-white border border-transparent shadow-xs'
-          }`}
+          className="flex-1 flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 bg-[var(--surface)] border border-[var(--border)] focus-within:border-[var(--border-strong)] transition cursor-text"
         >
-          <Search
-            size={18}
-            className={`shrink-0 ${
-              isTypingMode
-                ? 'text-slate-400'
-                : 'text-slate-500 dark:text-zinc-800'
-            }`}
-          />
+          <Search size={17} className="shrink-0 text-slate-400" />
           <input
             ref={inputRef}
             type="search"
@@ -473,16 +404,8 @@ export function SearchPage({
             value={query}
             onFocus={() => setSearchFocused(true)}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={
-              isTypingMode
-                ? 'Sons, projets, packs ou paroles…'
-                : 'Rechercher un son, un projet, des paroles…'
-            }
-            className={`flex-1 min-w-0 bg-transparent text-[15px] sm:text-sm font-medium outline-none [&::-webkit-search-cancel-button]:hidden ${
-              isTypingMode
-                ? 'text-slate-900 dark:text-white placeholder:text-slate-400'
-                : 'text-slate-800 dark:text-zinc-900 placeholder:text-slate-500 dark:placeholder:text-zinc-700'
-            }`}
+            placeholder="Rechercher un son, un projet, des paroles…"
+            className="flex-1 min-w-0 bg-transparent text-[15px] sm:text-sm font-medium outline-none text-slate-900 dark:text-white placeholder:text-slate-400 [&::-webkit-search-cancel-button]:hidden"
           />
           {query && (
             <button
@@ -819,10 +742,10 @@ export function SearchPage({
       ) : (
         /* ================= BROWSE MODE (SEARCH MENU) ================= */
         <div className="space-y-5 pt-1">
-          {/* Parcourir tout — 2-Column Colorful Category Grid */}
+          {/* Parcourir — Unified Minimalist Category Grid */}
           <section className="space-y-3">
-            <h2 className="text-sm font-bold text-slate-900 dark:text-zinc-100">
-              Parcourir tout
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
+              Parcourir
             </h2>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
               {browseCards.map((card) => {
@@ -832,26 +755,19 @@ export function SearchPage({
                     key={card.id}
                     type="button"
                     onClick={card.onClick}
-                    className={`relative h-24 sm:h-28 rounded-lg bg-gradient-to-br ${card.bg} p-3.5 text-left text-white overflow-hidden shadow-sm hover:brightness-110 active:scale-[0.98] transition cursor-pointer`}
+                    className="tempo-card rounded-2xl p-3.5 text-left flex items-center gap-3 hover:border-[var(--border-strong)] active:scale-[0.985] transition cursor-pointer"
                   >
-                    <div className="relative z-10 space-y-0.5 max-w-[75%]">
-                      <p className="text-sm sm:text-base font-bold leading-tight">{card.label}</p>
-                      <p className="font-mono text-[11px] text-white/75">{card.count}</p>
+                    <span className="h-10 w-10 rounded-xl bg-[var(--surface-muted)] text-[#8C271E] dark:text-[#F08B82] flex items-center justify-center shrink-0">
+                      <Icon size={18} strokeWidth={1.9} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold text-slate-900 dark:text-zinc-100 truncate">
+                        {card.label}
+                      </p>
+                      <p className="font-mono text-[11px] text-slate-400 dark:text-zinc-500">
+                        {card.count}
+                      </p>
                     </div>
-
-                    {card.cover ? (
-                      <img
-                        src={card.cover}
-                        alt=""
-                        className="absolute -right-2 -bottom-2 h-16 w-16 sm:h-18 sm:w-18 rounded-md object-cover shadow-lg rotate-[20deg] border border-white/15 pointer-events-none"
-                      />
-                    ) : (
-                      <Icon
-                        size={52}
-                        strokeWidth={1.6}
-                        className="absolute -right-2 -bottom-2 text-white/20 rotate-[18deg] pointer-events-none"
-                      />
-                    )}
                   </button>
                 );
               })}

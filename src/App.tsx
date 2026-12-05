@@ -16,15 +16,17 @@ import {
 const TvApp = lazy(() => import('./components/tv/TvApp'));
 
 function isOverlayPage(page: AppPage): boolean {
-  return page === 'profile' || page === 'settings' || page === 'docs';
+  return page === 'profile' || page === 'settings' || page === 'docs' || page === 'search';
 }
 
-function isMobileOrStandalonePwa(): boolean {
-  if (typeof window === 'undefined') return false;
-  const isStandalone =
-    window.matchMedia?.('(display-mode: standalone)')?.matches ||
-    Boolean((window.navigator as { standalone?: boolean }).standalone);
-  return isStandalone || window.innerWidth < 768;
+function isPrimaryTab(page: AppPage): boolean {
+  return (
+    page === 'dashboard' ||
+    page === 'library' ||
+    page === 'projects' ||
+    page === 'lyrics' ||
+    page === 'inspis'
+  );
 }
 
 function KoraMusicApp({ onEnterTvMode }: { onEnterTvMode: () => void }) {
@@ -38,7 +40,7 @@ function KoraMusicApp({ onEnterTvMode }: { onEnterTvMode: () => void }) {
   } = useApp();
   const player = useAudioPlayer();
 
-  // Always start cleanly on Accueil (dashboard)
+  // Start cleanly on Accueil (dashboard)
   const [activePage, setActivePageState] = useState<AppPage>('dashboard');
   const [homeFilter, setHomeFilter] = useState<HomeFilter>('all');
   const [driveManagerNonce, setDriveManagerNonce] = useState(0);
@@ -47,7 +49,6 @@ function KoraMusicApp({ onEnterTvMode }: { onEnterTvMode: () => void }) {
   const [createReferenceNonce, setCreateReferenceNonce] = useState(0);
   const [createDraftNonce, setCreateDraftNonce] = useState(0);
   const [openDrawerNonce, setOpenDrawerNonce] = useState(0);
-  const [resetAllSubPagesNonce, setResetAllSubPagesNonce] = useState(0);
   const [hasActiveSubPage, setHasActiveSubPage] = useState(false);
   const [tabResetRequest, setTabResetRequest] = useState<{
     page: AppPage;
@@ -56,23 +57,10 @@ function KoraMusicApp({ onEnterTvMode }: { onEnterTvMode: () => void }) {
 
   const localRestoredRef = useRef(false);
   const prevMainPageRef = useRef<AppPage>('dashboard');
-  const hiddenAtRef = useRef<number | null>(null);
-  const lastFilePickerTsRef = useRef<number>(0);
-
-  const resetToHomeScreen = useCallback(() => {
-    setActivePageState('dashboard');
-    prevMainPageRef.current = 'dashboard';
-    setHomeFilter('all');
-    setResetAllSubPagesNonce((n) => n + 1);
-    setTabResetRequest({ page: 'dashboard', nonce: Date.now() });
-    player.setExpanded(false);
-    window.scrollTo({ top: 0, behavior: 'auto' });
-  }, [player]);
 
   const setActivePage = useCallback(
     (next: AppPage) => {
       if (next === 'search') {
-        // Clicking the Search navbar icon ALWAYS returns cleanly to the Search menu root
         setTabResetRequest({ page: 'search', nonce: Date.now() });
       }
       setActivePageState((current) => {
@@ -84,9 +72,7 @@ function KoraMusicApp({ onEnterTvMode }: { onEnterTvMode: () => void }) {
             }
             return backPage;
           }
-          if (next !== 'search') {
-            setTabResetRequest({ page: next, nonce: Date.now() });
-          }
+          setTabResetRequest({ page: next, nonce: Date.now() });
           return current;
         }
         if (!isOverlayPage(current)) {
@@ -115,14 +101,14 @@ function KoraMusicApp({ onEnterTvMode }: { onEnterTvMode: () => void }) {
     [updateLastSession]
   );
 
-  // On launch: restore only paused audio in the mini-player (collapsed), always landing on Accueil
+  // On launch: restore last paused audio track in mini-player (collapsed)
   useEffect(() => {
     const ls = state.preferences.lastSession;
     if (!ls) return;
     if (localRestoredRef.current) return;
     localRestoredRef.current = true;
 
-    if (ls.audioTrackId && !player.isPlaying && !player.isRemotePlayback) {
+    if (ls.audioTrackId && !player.isPlaying) {
       const foundTrack = state.musicTracks.find((t) => t.id === ls.audioTrackId);
       if (foundTrack && player.currentTrack?.id !== foundTrack.id) {
         player.restoreTrack(foundTrack, ls.audioTimeSec || 0, false);
@@ -130,45 +116,7 @@ function KoraMusicApp({ onEnterTvMode }: { onEnterTvMode: () => void }) {
     }
   }, [state.preferences.lastSession?.savedAt, state.musicTracks.length]);
 
-  // On mobile / PWA reopen from background or bfcache, always land back on Accueil
-  useEffect(() => {
-    const onCaptureClick = (e: MouseEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target instanceof HTMLInputElement && target.type === 'file') {
-        lastFilePickerTsRef.current = Date.now();
-      }
-    };
-    const onVisibilityChange = () => {
-      if (document.visibilityState === 'hidden') {
-        hiddenAtRef.current = Date.now();
-        return;
-      }
-      if (document.visibilityState === 'visible' && isMobileOrStandalonePwa()) {
-        const hiddenAt = hiddenAtRef.current;
-        hiddenAtRef.current = null;
-        const justUsedFilePicker = Date.now() - lastFilePickerTsRef.current < 30000;
-        if (hiddenAt && Date.now() - hiddenAt >= 1000 && !justUsedFilePicker) {
-          resetToHomeScreen();
-        }
-      }
-    };
-    const onPageShow = (e: PageTransitionEvent) => {
-      if (e.persisted && isMobileOrStandalonePwa()) {
-        resetToHomeScreen();
-      }
-    };
-
-    window.addEventListener('click', onCaptureClick, true);
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    window.addEventListener('pageshow', onPageShow);
-    return () => {
-      window.removeEventListener('click', onCaptureClick, true);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-      window.removeEventListener('pageshow', onPageShow);
-    };
-  }, [resetToHomeScreen]);
-
-  // If user navigates to a Song, Project, Profile or Lyrics from inside the player while on Settings or Docs, switch back to MusicView!
+  // If user navigates to a Song, Project, Profile or Lyrics from inside the player while on Settings or Docs, switch back to MusicView
   useEffect(() => {
     if (
       (player.pendingOpenTrackId ||
@@ -190,7 +138,7 @@ function KoraMusicApp({ onEnterTvMode }: { onEnterTvMode: () => void }) {
     activePage,
   ]);
 
-  // Persist exact scroll position when leaving / closing the app on any device
+  // Persist scroll position when leaving / closing the app
   useEffect(() => {
     const saveScroll = () => {
       updateLastSession({ scrollY: Math.round(window.scrollY || 0) });
@@ -206,7 +154,7 @@ function KoraMusicApp({ onEnterTvMode }: { onEnterTvMode: () => void }) {
     };
   }, [updateLastSession]);
 
-  // Global keyboard shortcuts (1: Accueil, 2: Sons, 3: Projets, 4: Textes)
+  // Global keyboard shortcuts (1: Accueil, 2: Sons, 3: Projets, 4: Textes, 5: Inspis)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -222,8 +170,8 @@ function KoraMusicApp({ onEnterTvMode }: { onEnterTvMode: () => void }) {
       }
 
       if (e.key === '1') setActivePage('dashboard');
-      else if (e.key === '2') setActivePage('projects');
-      else if (e.key === '3') setActivePage('library');
+      else if (e.key === '2') setActivePage('library');
+      else if (e.key === '3') setActivePage('projects');
       else if (e.key === '4') setActivePage('lyrics');
       else if (e.key === '5') setActivePage('inspis');
     };
@@ -238,7 +186,7 @@ function KoraMusicApp({ onEnterTvMode }: { onEnterTvMode: () => void }) {
   }, []);
 
   const handleCreateProject = useCallback(() => {
-    setActivePageState((cur) => (cur === 'settings' || cur === 'docs' ? 'dashboard' : cur));
+    setActivePageState((cur) => (cur === 'settings' || cur === 'docs' ? 'projects' : cur));
     setCreateProjectNonce((n) => n + 1);
   }, []);
 
@@ -265,8 +213,8 @@ function KoraMusicApp({ onEnterTvMode }: { onEnterTvMode: () => void }) {
     return <AuthGate />;
   }
 
-  const hasFixedBackButton =
-    hasActiveSubPage || (activePage !== 'dashboard' && activePage !== 'search');
+  const hasFixedBackButton = hasActiveSubPage || !isPrimaryTab(activePage);
+  const hideMobileHeader = hasActiveSubPage || !isPrimaryTab(activePage);
 
   return (
     <Layout
@@ -274,7 +222,7 @@ function KoraMusicApp({ onEnterTvMode }: { onEnterTvMode: () => void }) {
       onPageChange={setActivePage}
       homeFilter={homeFilter}
       onHomeFilterChange={handleHomeFilterChange}
-      hideMobileHeader={activePage !== 'dashboard' || hasActiveSubPage}
+      hideMobileHeader={hideMobileHeader}
       hasFixedBackButton={hasFixedBackButton}
       openDrawerNonce={openDrawerNonce}
       onOpenDriveManager={() => setDriveManagerNonce((n) => n + 1)}
@@ -301,7 +249,6 @@ function KoraMusicApp({ onEnterTvMode }: { onEnterTvMode: () => void }) {
         onOpenDocs={() => setActivePage('docs')}
         onSubTabChange={handleMusicSubTabChange}
         tabResetRequest={tabResetRequest}
-        resetAllSubPagesNonce={resetAllSubPagesNonce}
       />
     </Layout>
   );

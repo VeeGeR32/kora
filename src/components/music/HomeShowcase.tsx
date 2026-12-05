@@ -1,12 +1,10 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowUpRight,
   ChevronRight,
   Disc3,
-  Feather,
   FileText,
   Layers,
-  ListChecks,
   MoreHorizontal,
   Pause,
   Play,
@@ -21,15 +19,11 @@ import type {
   MusicProject,
   MusicTrack,
 } from '../../types';
-import {
-  DRAFT_STATUS_META,
-  REFERENCE_ASPECT_META,
-} from '../../lib/creativeRefs';
+import { DRAFT_STATUS_META } from '../../lib/creativeRefs';
 import type { TrackGroup } from '../../lib/musicVersioning';
 import { getDeterministicGradientId } from '../../lib/musicVersioning';
 import {
   getProjectTrackIndividualCovers,
-  LYRICS_STATUS_META,
   resolveEffectiveTrackCover,
 } from '../../lib/trackCover';
 import type { HomeFilter } from '../Layout';
@@ -77,29 +71,21 @@ interface HomeShowcaseProps {
   onSyncDrive: () => void;
 }
 
-const FILTER_TABS: { id: HomeFilter; label: string }[] = [
-  { id: 'all', label: 'Studio' },
-  { id: 'projects', label: 'Projets' },
-  { id: 'tracks', label: 'Sons' },
-  { id: 'lyrics', label: 'Textes' },
-];
-
-function getSessionGreeting(): { title: string; cue: string } {
+function getGreeting(): string {
   const h = new Date().getHours();
-  if (h >= 0 && h < 5) return { title: 'Session de nuit', cue: 'Nocturne' };
-  if (h >= 5 && h < 12) return { title: 'Matinée studio', cue: 'Matin' };
-  if (h >= 12 && h < 18) return { title: 'En studio', cue: 'Session' };
-  return { title: 'Soirée studio', cue: 'Soirée' };
+  if (h >= 0 && h < 5) return 'Session de nuit';
+  if (h >= 5 && h < 12) return 'Bonjour';
+  if (h >= 12 && h < 18) return 'En studio';
+  return 'Bonsoir';
 }
 
-function stripLyricsPreview(raw: string, maxLines = 4): string {
-  return (raw || '')
+function stripLyricsFirstLine(raw: string): string {
+  const line = (raw || '')
     .replace(/\[[^\]]+\]/g, '')
     .split('\n')
     .map((l) => l.trim())
-    .filter(Boolean)
-    .slice(0, maxLines)
-    .join('\n');
+    .find(Boolean);
+  return line || '';
 }
 
 function fmtShortDate(iso?: string): string {
@@ -134,7 +120,7 @@ function TrackThumb({
   group,
   projects,
   className = 'h-full w-full',
-  iconSize = 18,
+  iconSize = 16,
 }: {
   group: TrackGroup;
   projects: MusicProject[];
@@ -165,16 +151,14 @@ function TrackThumb({
 function MiniEqBars() {
   return (
     <span className="inline-flex items-end gap-[2px] h-3 w-3 justify-center" aria-hidden="true">
-      <span className="w-[2px] h-full rounded-full bg-[#E04F42] tv-eq-bar-1" />
-      <span className="w-[2px] h-full rounded-full bg-[#E04F42] tv-eq-bar-2" />
-      <span className="w-[2px] h-full rounded-full bg-[#E04F42] tv-eq-bar-3" />
+      <span className="w-[2px] h-full rounded-full bg-[#8C271E] dark:bg-[#F08B82] tv-eq-bar-1" />
+      <span className="w-[2px] h-full rounded-full bg-[#8C271E] dark:bg-[#F08B82] tv-eq-bar-2" />
+      <span className="w-[2px] h-full rounded-full bg-[#8C271E] dark:bg-[#F08B82] tv-eq-bar-3" />
     </span>
   );
 }
 
 export function HomeShowcase({
-  homeFilter,
-  onHomeFilterChange,
   projects,
   playlists,
   trackGroups,
@@ -206,8 +190,11 @@ export function HomeShowcase({
   onOpenDriveManager,
   onSyncDrive,
 }: HomeShowcaseProps) {
+  const [tracksMode, setTracksMode] = useState<'recent' | 'favorites'>('recent');
+
   const trackById = useMemo(() => new Map(allTracks.map((t) => [t.id, t])), [allTracks]);
-  const greeting = useMemo(() => getSessionGreeting(), []);
+  const projectById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
+  const greeting = useMemo(() => getGreeting(), []);
 
   const getProjectTracks = (proj: MusicProject): MusicTrack[] => {
     const out: MusicTrack[] = [];
@@ -231,10 +218,6 @@ export function HomeShowcase({
     () => projects.filter((p) => p.status !== 'sorti'),
     [projects]
   );
-  const archivedProjects = useMemo(
-    () => projects.filter((p) => p.status === 'sorti'),
-    [projects]
-  );
 
   const sortedLyrics = useMemo(
     () =>
@@ -247,16 +230,6 @@ export function HomeShowcase({
     [lyricsDocs]
   );
 
-  const orphanLyrics = useMemo(
-    () => sortedLyrics.filter((d) => !d.linkedTrackId),
-    [sortedLyrics]
-  );
-
-  const todoGroups = useMemo(
-    () => trackGroups.filter((g) => g.todoTotal > 0 && g.todoDone < g.todoTotal),
-    [trackGroups]
-  );
-
   const sortedDrafts = useMemo(
     () =>
       [...drafts].sort(
@@ -265,11 +238,6 @@ export function HomeShowcase({
           new Date(a.updatedAt || a.createdAt || 0).getTime()
       ),
     [drafts]
-  );
-
-  const projectById = useMemo(
-    () => new Map(projects.map((p) => [p.id, p])),
-    [projects]
   );
 
   const findGroupForDraft = (draft: MusicDraft): TrackGroup | null => {
@@ -288,122 +256,418 @@ export function HomeShowcase({
     return trackGroups.find((g) => g.allTrackIds.includes(doc.linkedTrackId!)) || null;
   };
 
-  // Hero "Pièce Maîtresse" tailored to the selected Studio lens
-  const hero = useMemo(() => {
-    if (homeFilter === 'lyrics') {
-      const doc = sortedLyrics[0];
-      if (!doc) return null;
-      return { kind: 'lyrics' as const, doc, linkedGroup: findGroupForLyrics(doc) };
-    }
-    if (homeFilter === 'tracks') {
-      const grp = todoGroups[0] || favoriteGroups[0] || trackGroups[0];
-      if (!grp) return null;
-      return { kind: 'track' as const, group: grp };
-    }
-    const mainProj = activeProjects[0] || projects[0];
-    if (mainProj) {
-      return { kind: 'project' as const, project: mainProj, tracks: getProjectTracks(mainProj) };
-    }
-    const fallbackTrack = favoriteGroups[0] || trackGroups[0];
-    if (fallbackTrack) {
-      return { kind: 'track' as const, group: fallbackTrack };
-    }
-    const fallbackDoc = sortedLyrics[0];
-    if (fallbackDoc) {
-      return { kind: 'lyrics' as const, doc: fallbackDoc, linkedGroup: findGroupForLyrics(fallbackDoc) };
-    }
-    return null;
-  }, [homeFilter, activeProjects, projects, todoGroups, favoriteGroups, trackGroups, sortedLyrics, trackById]);
-
-  const totalStudioCount = trackGroups.length + projects.length + sortedLyrics.length;
-
-  // ===== SECTION HEADER (EDITORIAL STUDIO STYLE) =====
-  const renderSectionHeader = (
-    eyebrow: string,
-    title: string,
-    onShowAll?: () => void,
-    extraAction?: React.ReactNode
-  ) => (
-    <div className="flex items-end justify-between gap-2">
-      <div className="min-w-0">
-        <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#8C271E] dark:text-[#E56B5F] font-semibold">
-          {eyebrow}
-        </p>
-        <h2 className="text-[17px] sm:text-lg font-bold tracking-tight text-slate-950 dark:text-zinc-50 truncate">
-          {title}
-        </h2>
-      </div>
-      <div className="flex items-center gap-2 shrink-0 pb-0.5">
-        {extraAction}
-        {onShowAll && (
-          <button
-            type="button"
-            onClick={onShowAll}
-            className="inline-flex items-center gap-0.5 text-xs font-semibold text-slate-500 dark:text-zinc-400 hover:text-[#8C271E] dark:hover:text-[#F08B82] transition cursor-pointer"
-          >
-            <span>Tout voir</span>
-            <ChevronRight size={13} />
-          </button>
-        )}
-      </div>
-    </div>
+  const mainProject = activeProjects[0] || projects[0] || null;
+  const mainProjectTracks = useMemo(
+    () => (mainProject ? getProjectTracks(mainProject) : []),
+    [mainProject, trackById]
   );
 
-  // ===== EDITORIAL PROJECT SLEEVE DECK =====
-  const renderProjectsDeck = (
-    eyebrow: string,
-    title: string,
-    projList: MusicProject[],
-    plList: MusicPlaylist[],
-    showCreateBtn = false
-  ) => {
-    const slicedProjs = projList.slice(0, 8);
-    const slicedPls = plList.slice(0, Math.max(0, 8 - slicedProjs.length));
-    if (slicedProjs.length === 0 && slicedPls.length === 0 && !showCreateBtn) return null;
+  const effectiveTracksMode =
+    tracksMode === 'favorites' && favoriteGroups.length > 0 ? 'favorites' : 'recent';
+  const displayedTracks = useMemo(
+    () => (effectiveTracksMode === 'favorites' ? favoriteGroups : trackGroups).slice(0, 5),
+    [effectiveTracksMode, favoriteGroups, trackGroups]
+  );
 
-    return (
-      <section className="space-y-3">
-        {renderSectionHeader(
-          eyebrow,
-          title,
-          projects.length + playlists.length > 0 ? onShowAllProjects : undefined,
-          showCreateBtn ? (
-            <button
-              type="button"
-              onClick={onCreateProject}
-              title="Créer un nouveau projet"
-              aria-label="Créer un nouveau projet"
-              className="h-7 px-2.5 rounded-full bg-[#8C271E]/10 dark:bg-[#8C271E]/22 text-[#8C271E] dark:text-[#F08B82] hover:bg-[#8C271E] hover:text-white inline-flex items-center gap-1 text-[11px] font-semibold transition cursor-pointer"
-            >
-              <Plus size={12} />
-              <span>Nouveau</span>
-            </button>
-          ) : null
-        )}
+  const totalStudioCount = trackGroups.length + projects.length + sortedLyrics.length + sortedDrafts.length;
 
-        {slicedProjs.length === 0 && slicedPls.length === 0 ? (
-          <div className="tempo-card rounded-2xl p-6 text-center space-y-2.5">
-            <p className="text-xs text-slate-500 dark:text-zinc-400">
-              Aucun projet sur l’établi pour l’instant.
+  return (
+    <div className="space-y-8">
+      {/* Minimal Studio Header */}
+      <header className="flex items-end justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="text-2xl sm:text-[28px] font-bold tracking-tight text-slate-950 dark:text-zinc-50 leading-tight">
+            {greeting}
+          </h1>
+          {totalStudioCount > 0 && (
+            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1">
+              {trackGroups.length} son{trackGroups.length > 1 ? 's' : ''} · {projects.length} projet
+              {projects.length > 1 ? 's' : ''} · {sortedLyrics.length} texte
+              {sortedLyrics.length > 1 ? 's' : ''}
             </p>
-            <button
-              type="button"
-              onClick={onCreateProject}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#8C271E] text-white px-4 py-2 text-xs font-semibold cursor-pointer"
-            >
-              <Plus size={13} /> Lancer un projet
-            </button>
+          )}
+        </div>
+
+        {hasDriveSources && (
+          <button
+            type="button"
+            disabled={syncingDrive}
+            onClick={onSyncDrive}
+            className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-zinc-300 hover:border-[var(--border-strong)] hover:text-slate-950 dark:hover:text-white disabled:opacity-50 transition cursor-pointer shrink-0"
+          >
+            <RefreshCw size={12} className={syncingDrive ? 'animate-spin text-[#8C271E]' : ''} />
+            <span>{syncingDrive ? 'Synchronisation…' : 'Synchroniser'}</span>
+          </button>
+        )}
+      </header>
+
+      {/* Empty / Boot Sync State */}
+      {totalStudioCount === 0 && syncingDrive && <TrackCardSkeletonGrid count={6} />}
+
+      {totalStudioCount === 0 && !syncingDrive && (
+        <section className="tempo-card rounded-2xl p-8 text-center space-y-3">
+          <p className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
+            Ton studio est prêt.
+          </p>
+          <p className="text-xs text-slate-500 dark:text-zinc-400 max-w-sm mx-auto leading-relaxed">
+            {!hasDriveSources
+              ? 'Connecte ton dossier Google Drive pour retrouver tous tes sons, projets et textes au même endroit.'
+              : 'Aucun son trouvé dans tes dossiers connectés pour le moment.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => (!hasDriveSources ? onOpenDriveManager() : onSyncDrive())}
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#8C271E] hover:bg-[#A32E24] text-white px-4 py-2 text-xs font-semibold transition cursor-pointer"
+          >
+            <RefreshCw size={13} />
+            {!hasDriveSources ? 'Connecter Google Drive' : 'Synchroniser Google Drive'}
+          </button>
+        </section>
+      )}
+
+      {/* ================= TOP BALANCED SECTION: FOCUS PROJECT + QUICK TRACKS ================= */}
+      {(mainProject || displayedTracks.length > 0) && (
+        <section
+          className={`grid grid-cols-1 ${
+            mainProject && displayedTracks.length > 0 ? 'lg:grid-cols-12' : ''
+          } gap-5 items-start`}
+        >
+          {/* Focus Project Card (clean, unified surface — zero visual clash) */}
+          {mainProject &&
+            (() => {
+              const isPlayingProj =
+                isPlaying && mainProjectTracks.some((t) => t.id === currentTrackId);
+              const durLabel = fmtTotalMinutes(mainProjectTracks);
+              const trackCovers = getProjectTrackIndividualCovers(mainProjectTracks);
+
+              return (
+                <div
+                  className={
+                    displayedTracks.length > 0 ? 'lg:col-span-5 space-y-3' : 'space-y-3'
+                  }
+                >
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
+                      Projet en cours
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={onShowAllProjects}
+                      className="inline-flex items-center gap-0.5 text-xs font-medium text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 transition cursor-pointer"
+                    >
+                      <span>Tous</span>
+                      <ChevronRight size={13} />
+                    </button>
+                  </div>
+
+                  <div
+                    onClick={() => onOpenProject(mainProject.id)}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onOpenProjectContextMenu(e, mainProject);
+                    }}
+                    className="tempo-card rounded-2xl p-4 space-y-4 hover:border-[var(--border-strong)] transition cursor-pointer group"
+                  >
+                    <div className="flex items-center gap-4">
+                      <div className="h-20 w-20 sm:h-24 sm:w-24 rounded-xl overflow-hidden shrink-0 border border-[var(--border)]">
+                        <ProjectCoverArtwork
+                          title={mainProject.title}
+                          projectCoverUrl={mainProject.coverDataUrl}
+                          trackCoverUrls={trackCovers}
+                          gradientId={mainProject.coverGradient}
+                        />
+                      </div>
+
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-[11px] font-medium text-slate-400 dark:text-zinc-500">
+                              {fmtProjectKind(mainProject.kind)}
+                            </p>
+                            <h3 className="text-lg font-bold tracking-tight text-slate-950 dark:text-white truncate">
+                              {mainProject.title}
+                            </h3>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenProjectContextMenu(e, mainProject);
+                            }}
+                            aria-label="Options du projet"
+                            className="h-7 w-7 rounded-full text-slate-400 hover:text-slate-800 dark:hover:text-white hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center justify-center shrink-0 transition cursor-pointer"
+                          >
+                            <MoreHorizontal size={15} />
+                          </button>
+                        </div>
+
+                        <p className="text-xs text-slate-500 dark:text-zinc-400 truncate">
+                          {mainProjectTracks.length} titre{mainProjectTracks.length > 1 ? 's' : ''}
+                          {durLabel ? ` · ${durLabel}` : ''}
+                        </p>
+
+                        <div className="flex items-center gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (mainProjectTracks.length === 0) {
+                                onOpenProject(mainProject.id);
+                                return;
+                              }
+                              if (isPlayingProj) onTogglePlay();
+                              else onPlayTrack(mainProjectTracks[0], mainProjectTracks);
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-full bg-[#8C271E] hover:bg-[#A32E24] text-white px-3.5 py-1.5 text-xs font-semibold active:scale-95 transition cursor-pointer"
+                          >
+                            {isPlayingProj ? (
+                              <>
+                                <Pause size={12} fill="currentColor" />
+                                <span>Pause</span>
+                              </>
+                            ) : (
+                              <>
+                                <Play size={12} fill="currentColor" className="ml-0.5" />
+                                <span>Écouter</span>
+                              </>
+                            )}
+                          </button>
+                          <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 dark:text-zinc-400 group-hover:text-slate-900 dark:group-hover:text-zinc-100 transition">
+                            <span>Ouvrir</span>
+                            <ArrowUpRight size={13} />
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Clean 3-track quick play preview */}
+                    {mainProjectTracks.length > 0 && (
+                      <div className="pt-3 border-t border-[var(--border)] space-y-0.5">
+                        {mainProjectTracks.slice(0, 3).map((trk, i) => {
+                          const active = currentTrackId === trk.id;
+                          const playingThis = active && isPlaying;
+                          return (
+                            <button
+                              key={trk.id}
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (active) onTogglePlay();
+                                else onPlayTrack(trk, mainProjectTracks);
+                              }}
+                              className={`w-full flex items-center justify-between gap-2.5 rounded-lg px-2 py-1.5 text-left transition cursor-pointer ${
+                                active
+                                  ? 'bg-[#8C271E]/10 dark:bg-[#8C271E]/20 text-[#8C271E] dark:text-[#F08B82]'
+                                  : 'hover:bg-black/[0.03] dark:hover:bg-white/[0.04] text-slate-700 dark:text-zinc-300'
+                              }`}
+                            >
+                              <span className="flex items-center gap-2.5 min-w-0">
+                                <span className="w-4 text-center font-mono text-[11px] opacity-55 shrink-0">
+                                  {playingThis ? <MiniEqBars /> : i + 1}
+                                </span>
+                                <span className="text-xs font-medium truncate">
+                                  {trk.manualGroupTitle || trk.title}
+                                </span>
+                              </span>
+                              {playingThis ? (
+                                <Pause size={11} fill="currentColor" className="shrink-0 opacity-80" />
+                              ) : (
+                                <Play size={11} fill="currentColor" className="shrink-0 opacity-45" />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+
+          {/* Unified Quick Tracklist (Récents / Favoris toggle right inline) */}
+          {displayedTracks.length > 0 && (
+            <div className={mainProject ? 'lg:col-span-7 space-y-3' : 'space-y-3'}>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setTracksMode('recent')}
+                    className={`rounded-full px-3 py-1 text-xs font-semibold transition cursor-pointer ${
+                      effectiveTracksMode === 'recent'
+                        ? 'bg-slate-900 dark:bg-white text-white dark:text-zinc-950'
+                        : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100'
+                    }`}
+                  >
+                    Derniers sons
+                  </button>
+                  {favoriteGroups.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setTracksMode('favorites')}
+                      className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold transition cursor-pointer ${
+                        effectiveTracksMode === 'favorites'
+                          ? 'bg-slate-900 dark:bg-white text-white dark:text-zinc-950'
+                          : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100'
+                      }`}
+                    >
+                      <Star
+                        size={11}
+                        className={effectiveTracksMode === 'favorites' ? 'text-amber-400' : ''}
+                        fill={effectiveTracksMode === 'favorites' ? 'currentColor' : 'none'}
+                      />
+                      <span>Favoris</span>
+                    </button>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    onShowAllTracks(effectiveTracksMode === 'favorites' ? 'favorites' : 'all')
+                  }
+                  className="inline-flex items-center gap-0.5 text-xs font-medium text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 transition cursor-pointer"
+                >
+                  <span>Tout voir</span>
+                  <ChevronRight size={13} />
+                </button>
+              </div>
+
+              <div className="tempo-card rounded-2xl overflow-hidden divide-y divide-[var(--border)]">
+                {displayedTracks.map((grp) => {
+                  const trk = grp.latestTrack;
+                  const queue = displayedTracks.map((g) => g.latestTrack);
+                  const isCur = currentTrackId === trk.id;
+                  const playingThis = isCur && isPlaying;
+                  const meta = [
+                    grp.hasMultipleVersions
+                      ? `${grp.versions.length} ver.`
+                      : grp.latestVersionLabel !== 'Original'
+                      ? grp.latestVersionLabel
+                      : null,
+                    trk.bpm ? `${trk.bpm} BPM` : null,
+                    fmtShortDate(trk.modifiedAt || trk.addedAt) || null,
+                  ]
+                    .filter(Boolean)
+                    .slice(0, 2)
+                    .join(' · ');
+
+                  return (
+                    <div
+                      key={grp.groupKey}
+                      onClick={() => onOpenTrack(grp, trk.id)}
+                      onContextMenu={(e) => onOpenTrackContextMenu(e, grp, trk.id, null)}
+                      className={`flex items-center gap-3 px-3.5 py-2.5 transition cursor-pointer ${
+                        isCur
+                          ? 'bg-[#8C271E]/[0.06] dark:bg-[#8C271E]/[0.14]'
+                          : 'hover:bg-black/[0.02] dark:hover:bg-white/[0.03]'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (isCur) onTogglePlay();
+                          else onPlayTrack(trk, queue);
+                        }}
+                        aria-label={playingThis ? 'Pause' : `Lire ${grp.baseTitle}`}
+                        className="relative h-10 w-10 rounded-lg overflow-hidden shrink-0 border border-[var(--border)] cursor-pointer active:scale-95 transition group/cover"
+                      >
+                        <TrackThumb group={grp} projects={projects} iconSize={15} />
+                        <span
+                          className={`absolute inset-0 bg-black/45 text-white flex items-center justify-center transition ${
+                            isCur ? 'opacity-100' : 'opacity-0 group-hover/cover:opacity-100'
+                          }`}
+                        >
+                          {playingThis ? (
+                            <Pause size={13} fill="currentColor" />
+                          ) : (
+                            <Play size={13} fill="currentColor" className="ml-0.5" />
+                          )}
+                        </span>
+                      </button>
+
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <p
+                            className={`text-[13.5px] font-semibold truncate ${
+                              isCur
+                                ? 'text-[#8C271E] dark:text-[#F08B82]'
+                                : 'text-slate-900 dark:text-zinc-100'
+                            }`}
+                          >
+                            {grp.baseTitle}
+                          </p>
+                          {grp.isFavorite && (
+                            <Star size={10} className="text-amber-400 shrink-0" fill="currentColor" />
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate mt-0.5">
+                          {meta || 'Morceau'}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (isCur) onTogglePlay();
+                          else onPlayTrack(trk, queue);
+                        }}
+                        aria-label={playingThis ? 'Pause' : `Lire ${grp.baseTitle}`}
+                        className={`h-8 w-8 rounded-full flex items-center justify-center shrink-0 active:scale-95 transition cursor-pointer ${
+                          isCur
+                            ? 'bg-[#8C271E] text-white'
+                            : 'bg-black/[0.045] dark:bg-white/[0.07] text-slate-700 dark:text-zinc-200 hover:bg-[#8C271E] hover:text-white'
+                        }`}
+                      >
+                        {playingThis ? (
+                          <Pause size={12} fill="currentColor" />
+                        ) : (
+                          <Play size={12} fill="currentColor" className="ml-0.5" />
+                        )}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* ================= PROJETS & PLAYLISTS (CLEAN HORIZONTAL RAIL) ================= */}
+      {(projects.length > 0 || playlists.length > 0) && (
+        <section className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
+              Projets & Playlists
+            </h2>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={onCreateProject}
+                className="inline-flex items-center gap-1 text-xs font-medium text-[#8C271E] dark:text-[#F08B82] hover:opacity-80 transition cursor-pointer"
+              >
+                <Plus size={13} />
+                <span>Nouveau</span>
+              </button>
+              <button
+                type="button"
+                onClick={onShowAllProjects}
+                className="inline-flex items-center gap-0.5 text-xs font-medium text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 transition cursor-pointer"
+              >
+                <span>Tout voir</span>
+                <ChevronRight size={13} />
+              </button>
+            </div>
           </div>
-        ) : (
-          <div className="flex gap-3 overflow-x-auto snap-x snap-mandatory pb-1.5 -mx-3.5 px-3.5 sm:mx-0 sm:px-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {slicedProjs.map((proj) => {
+
+          <div className="flex gap-3 overflow-x-auto snap-x snap-mandatory pb-1 -mx-4 px-4 sm:mx-0 sm:px-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {projects.slice(0, 8).map((proj) => {
               const linkedTracks = getProjectTracks(proj);
               const isPlayingProj =
                 isPlaying && linkedTracks.some((t) => t.id === currentTrackId);
-              const doneSteps = proj.steps.filter((s) => s.done).length;
-              const totalSteps = proj.steps.length;
-              const pct = totalSteps > 0 ? Math.round((doneSteps / totalSteps) * 100) : 0;
-              const durLabel = fmtTotalMinutes(linkedTracks);
 
               return (
                 <div
@@ -414,7 +678,7 @@ export function HomeShowcase({
                     e.stopPropagation();
                     onOpenProjectContextMenu(e, proj);
                   }}
-                  className="w-[162px] sm:w-[184px] shrink-0 snap-start group cursor-pointer tempo-card rounded-2xl overflow-hidden transition hover:border-[#8C271E]/45 active:scale-[0.985]"
+                  className="w-[152px] sm:w-[168px] shrink-0 snap-start tempo-card rounded-2xl overflow-hidden hover:border-[var(--border-strong)] active:scale-[0.985] transition cursor-pointer group"
                 >
                   <div className="relative aspect-square w-full overflow-hidden">
                     <ProjectCoverArtwork
@@ -423,25 +687,6 @@ export function HomeShowcase({
                       trackCoverUrls={getProjectTrackIndividualCovers(linkedTracks)}
                       gradientId={proj.coverGradient}
                     />
-                    <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/65 via-black/20 to-transparent" />
-
-                    <span className="absolute top-2.5 left-2.5 rounded-md bg-black/50 backdrop-blur-md px-2 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider text-white/95">
-                      {fmtProjectKind(proj.kind)}
-                    </span>
-
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onOpenProjectContextMenu(e, proj);
-                      }}
-                      aria-label={`Options de ${proj.title}`}
-                      title="Dupliquer, partager ou supprimer"
-                      className="absolute top-2.5 right-2.5 h-7 w-7 rounded-full bg-black/45 hover:bg-black/70 backdrop-blur-md text-white flex items-center justify-center active:scale-95 transition cursor-pointer"
-                    >
-                      <MoreHorizontal size={13} />
-                    </button>
-
                     <button
                       type="button"
                       onClick={(e) => {
@@ -454,51 +699,39 @@ export function HomeShowcase({
                         else onPlayTrack(linkedTracks[0], linkedTracks);
                       }}
                       aria-label={`Lire ${proj.title}`}
-                      className="absolute bottom-2.5 right-2.5 h-9 w-9 rounded-full bg-[#8C271E] hover:bg-[#A32E24] text-white flex items-center justify-center shadow-lg shadow-black/40 active:scale-95 transition cursor-pointer"
+                      className={`absolute bottom-2 right-2 h-8 w-8 rounded-full bg-[#8C271E] hover:bg-[#A32E24] text-white flex items-center justify-center shadow-md active:scale-95 transition cursor-pointer ${
+                        isPlayingProj ? 'opacity-100' : 'opacity-95 sm:opacity-0 sm:group-hover:opacity-100'
+                      }`}
                     >
                       {isPlayingProj ? (
-                        <Pause size={14} fill="currentColor" />
+                        <Pause size={12} fill="currentColor" />
                       ) : (
-                        <Play size={14} fill="currentColor" className="ml-0.5" />
+                        <Play size={12} fill="currentColor" className="ml-0.5" />
                       )}
                     </button>
                   </div>
-
-                  <div className="p-3 space-y-1.5">
-                    <p className="text-[13px] font-bold text-slate-900 dark:text-zinc-50 truncate leading-tight">
+                  <div className="p-2.5">
+                    <p className="text-[13px] font-semibold text-slate-900 dark:text-zinc-100 truncate">
                       {proj.title}
                     </p>
-                    <p className="font-mono text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
-                      {linkedTracks.length} son{linkedTracks.length > 1 ? 's' : ''}
-                      {durLabel ? ` · ${durLabel}` : ''}
+                    <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate mt-0.5">
+                      {fmtProjectKind(proj.kind)} · {linkedTracks.length} son
+                      {linkedTracks.length > 1 ? 's' : ''}
                     </p>
-                    {totalSteps > 0 && (
-                      <div className="pt-0.5 space-y-1">
-                        <div className="h-1 w-full rounded-full bg-slate-200/80 dark:bg-white/[0.08] overflow-hidden">
-                          <div
-                            style={{ width: `${pct}%` }}
-                            className="h-full rounded-full bg-[#8C271E] dark:bg-[#E04F42]"
-                          />
-                        </div>
-                        <p className="font-mono text-[9.5px] text-slate-400 dark:text-zinc-500">
-                          {doneSteps}/{totalSteps} étapes
-                        </p>
-                      </div>
-                    )}
                   </div>
                 </div>
               );
             })}
 
-            {slicedPls.map((pl) => {
+            {playlists.slice(0, 4).map((pl) => {
               const ownQueue = getPlaylistTracks(pl);
-              const isPlayingPl =
-                isPlaying && ownQueue.some((t) => t.id === currentTrackId);
+              const isPlayingPl = isPlaying && ownQueue.some((t) => t.id === currentTrackId);
+
               return (
                 <div
                   key={pl.id}
                   onClick={() => onOpenPlaylist(pl.id)}
-                  className="w-[162px] sm:w-[184px] shrink-0 snap-start group cursor-pointer tempo-card rounded-2xl overflow-hidden transition hover:border-[#8C271E]/45 active:scale-[0.985]"
+                  className="w-[152px] sm:w-[168px] shrink-0 snap-start tempo-card rounded-2xl overflow-hidden hover:border-[var(--border-strong)] active:scale-[0.985] transition cursor-pointer group"
                 >
                   <div className="relative aspect-square w-full overflow-hidden">
                     <ProjectCoverArtwork
@@ -507,9 +740,6 @@ export function HomeShowcase({
                       trackCoverUrls={getProjectTrackIndividualCovers(ownQueue)}
                       gradientId={pl.coverGradient}
                     />
-                    <span className="absolute top-2.5 left-2.5 rounded-md bg-[#8C271E]/90 backdrop-blur-md px-2 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider text-white">
-                      Playlist
-                    </span>
                     <button
                       type="button"
                       onClick={(e) => {
@@ -522,945 +752,216 @@ export function HomeShowcase({
                         else onPlayTrack(ownQueue[0], ownQueue);
                       }}
                       aria-label={`Lire ${pl.title}`}
-                      className="absolute bottom-2.5 right-2.5 h-9 w-9 rounded-full bg-[#8C271E] hover:bg-[#A32E24] text-white flex items-center justify-center shadow-lg shadow-black/40 active:scale-95 transition cursor-pointer"
+                      className={`absolute bottom-2 right-2 h-8 w-8 rounded-full bg-[#8C271E] hover:bg-[#A32E24] text-white flex items-center justify-center shadow-md active:scale-95 transition cursor-pointer ${
+                        isPlayingPl ? 'opacity-100' : 'opacity-95 sm:opacity-0 sm:group-hover:opacity-100'
+                      }`}
                     >
                       {isPlayingPl ? (
-                        <Pause size={14} fill="currentColor" />
+                        <Pause size={12} fill="currentColor" />
                       ) : (
-                        <Play size={14} fill="currentColor" className="ml-0.5" />
+                        <Play size={12} fill="currentColor" className="ml-0.5" />
                       )}
                     </button>
                   </div>
-                  <div className="p-3 space-y-1">
-                    <p className="text-[13px] font-bold text-slate-900 dark:text-zinc-50 truncate leading-tight">
+                  <div className="p-2.5">
+                    <p className="text-[13px] font-semibold text-slate-900 dark:text-zinc-100 truncate">
                       {pl.title}
                     </p>
-                    <p className="font-mono text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
-                      {ownQueue.length} son{ownQueue.length > 1 ? 's' : ''}
+                    <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate mt-0.5">
+                      Playlist · {ownQueue.length} son{ownQueue.length > 1 ? 's' : ''}
                     </p>
                   </div>
                 </div>
               );
             })}
           </div>
-        )}
-      </section>
-    );
-  };
-
-  // ===== PRIVATE STUDIO TAPE TRACKLIST (REPLACES REPETITIVE SQUARE CAROUSEL) =====
-  const renderStudioTracklist = (
-    eyebrow: string,
-    title: string,
-    groups: TrackGroup[],
-    presetFilter: 'all' | 'favorites' | 'todo',
-    limit = 5
-  ) => {
-    const sliced = groups.slice(0, limit);
-    if (sliced.length === 0) return null;
-    const queue = sliced.map((g) => g.latestTrack);
-
-    return (
-      <section className="space-y-3">
-        {renderSectionHeader(eyebrow, title, () => onShowAllTracks(presetFilter))}
-
-        <div className="tempo-card rounded-2xl overflow-hidden divide-y divide-slate-200/60 dark:divide-white/[0.06]">
-          {sliced.map((grp, idx) => {
-            const trk = grp.latestTrack;
-            const isCur = currentTrackId === trk.id;
-            const playingThis = isCur && isPlaying;
-            const metaParts = [
-              grp.hasMultipleVersions
-                ? `${grp.versions.length} versions`
-                : grp.latestVersionLabel !== 'Original'
-                ? grp.latestVersionLabel
-                : null,
-              trk.bpm ? `${trk.bpm} BPM` : null,
-              trk.musicalKey || null,
-              grp.todoTotal > 0 && grp.todoDone < grp.todoTotal
-                ? `TODO ${grp.todoDone}/${grp.todoTotal}`
-                : null,
-              !grp.hasMultipleVersions && !trk.bpm ? fmtShortDate(trk.modifiedAt || trk.addedAt) : null,
-            ].filter(Boolean);
-
-            return (
-              <div
-                key={grp.groupKey}
-                onClick={() => onOpenTrack(grp, trk.id)}
-                onContextMenu={(e) => onOpenTrackContextMenu(e, grp, trk.id, null)}
-                className={`flex items-center gap-3 px-3.5 py-2.5 transition cursor-pointer ${
-                  isCur
-                    ? 'bg-[#8C271E]/[0.08] dark:bg-[#8C271E]/[0.16]'
-                    : 'hover:bg-slate-900/[0.03] dark:hover:bg-white/[0.03]'
-                }`}
-              >
-                <div className="w-5 text-center shrink-0">
-                  {playingThis ? (
-                    <MiniEqBars />
-                  ) : (
-                    <span
-                      className={`font-mono text-[11px] font-medium ${
-                        isCur ? 'text-[#8C271E] dark:text-[#F08B82]' : 'text-slate-400 dark:text-zinc-500'
-                      }`}
-                    >
-                      {String(idx + 1).padStart(2, '0')}
-                    </span>
-                  )}
-                </div>
-
-                <div className="h-11 w-11 rounded-lg overflow-hidden border border-slate-200/70 dark:border-white/10 shrink-0 shadow-xs">
-                  <TrackThumb group={grp} projects={projects} iconSize={16} />
-                </div>
-
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <p
-                      className={`text-[13.5px] font-semibold truncate leading-snug ${
-                        isCur
-                          ? 'text-[#8C271E] dark:text-[#F08B82]'
-                          : 'text-slate-900 dark:text-zinc-100'
-                      }`}
-                    >
-                      {grp.baseTitle}
-                    </p>
-                    {grp.isFavorite && (
-                      <Star size={11} className="text-amber-400 shrink-0" fill="currentColor" />
-                    )}
-                  </div>
-                  <p className="font-mono text-[10.5px] text-slate-500 dark:text-zinc-400 truncate mt-0.5">
-                    {metaParts.join(' · ') || 'Morceau'}
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (isCur) onTogglePlay();
-                    else onPlayTrack(trk, queue);
-                  }}
-                  aria-label={playingThis ? 'Pause' : `Lire ${grp.baseTitle}`}
-                  className={`h-9 w-9 rounded-full flex items-center justify-center shrink-0 active:scale-95 transition cursor-pointer ${
-                    isCur
-                      ? 'bg-[#8C271E] text-white shadow-sm shadow-[#8C271E]/30'
-                      : 'bg-slate-900/[0.06] dark:bg-white/[0.07] text-slate-800 dark:text-zinc-100 hover:bg-[#8C271E] hover:text-white'
-                  }`}
-                >
-                  {playingThis ? (
-                    <Pause size={13} fill="currentColor" />
-                  ) : (
-                    <Play size={13} fill="currentColor" className="ml-0.5" />
-                  )}
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-    );
-  };
-
-  // ===== RECENT DRAFTS (BROUILLONS RÉCENTS — CLICKABLE LIKE SONGS) =====
-  const renderRecentDraftsSection = (limit = 5) => {
-    const sliced = sortedDrafts.slice(0, limit);
-
-    return (
-      <section className="space-y-3">
-        {renderSectionHeader(
-          'En préparation',
-          'Brouillons récents',
-          sortedDrafts.length > 0 ? onShowAllDrafts : undefined,
-          <button
-            type="button"
-            onClick={onCreateDraft}
-            title="Créer un nouveau brouillon"
-            aria-label="Créer un nouveau brouillon"
-            className="h-7 px-2.5 rounded-full bg-[#8C271E]/10 dark:bg-[#8C271E]/22 text-[#8C271E] dark:text-[#F08B82] hover:bg-[#8C271E] hover:text-white inline-flex items-center gap-1 text-[11px] font-semibold transition cursor-pointer"
-          >
-            <Plus size={12} />
-            <span>Nouveau</span>
-          </button>
-        )}
-
-        {sliced.length === 0 ? (
-          <div className="tempo-card rounded-2xl p-5 flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-xs font-semibold text-slate-800 dark:text-zinc-100">
-                Aucun brouillon récent
-              </p>
-              <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
-                Assemble tes références en un brouillon et relie-le à un son ou un projet.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={onCreateDraft}
-              className="inline-flex items-center gap-1 rounded-full bg-[#8C271E] text-white px-3.5 py-2 text-xs font-semibold shrink-0 cursor-pointer"
-            >
-              <Plus size={12} /> Créer
-            </button>
-          </div>
-        ) : (
-          <div className="tempo-card rounded-2xl overflow-hidden divide-y divide-slate-200/60 dark:divide-white/[0.06]">
-            {sliced.map((draft, idx) => {
-              const linkedGrp = findGroupForDraft(draft);
-              const linkedProj = draft.linkedProjectId
-                ? projectById.get(draft.linkedProjectId) || null
-                : null;
-              const statusMeta = DRAFT_STATUS_META[draft.status];
-              const isCur = Boolean(linkedGrp && currentTrackId === linkedGrp.latestTrack.id);
-              const playingThis = isCur && isPlaying;
-
-              const uniqueRoles = Array.from(
-                new Set(draft.referenceSlots.map((s) => REFERENCE_ASPECT_META[s.role].shortLabel))
-              );
-              const metaParts = [
-                draft.referenceSlots.length > 0
-                  ? `${draft.referenceSlots.length} réf${draft.referenceSlots.length > 1 ? 's' : ''}${
-                      uniqueRoles.length > 0 ? ` (${uniqueRoles.slice(0, 3).join(', ')})` : ''
-                    }`
-                  : null,
-                linkedProj ? linkedProj.title : null,
-                linkedGrp ? linkedGrp.baseTitle : null,
-                fmtShortDate(draft.updatedAt || draft.createdAt),
-              ].filter(Boolean);
-
-              return (
-                <div
-                  key={draft.id}
-                  onClick={() => onOpenDraft(draft.id)}
-                  className={`flex items-center gap-3 px-3.5 py-2.5 transition cursor-pointer ${
-                    isCur
-                      ? 'bg-[#8C271E]/[0.08] dark:bg-[#8C271E]/[0.16]'
-                      : 'hover:bg-slate-900/[0.03] dark:hover:bg-white/[0.03]'
-                  }`}
-                >
-                  <div className="w-5 text-center shrink-0">
-                    {playingThis ? (
-                      <MiniEqBars />
-                    ) : (
-                      <span
-                        className={`font-mono text-[11px] font-medium ${
-                          isCur
-                            ? 'text-[#8C271E] dark:text-[#F08B82]'
-                            : 'text-slate-400 dark:text-zinc-500'
-                        }`}
-                      >
-                        {String(idx + 1).padStart(2, '0')}
-                      </span>
-                    )}
-                  </div>
-
-                  {linkedGrp ? (
-                    <div className="h-11 w-11 rounded-lg overflow-hidden border border-slate-200/70 dark:border-white/10 shrink-0 shadow-xs">
-                      <TrackThumb group={linkedGrp} projects={projects} iconSize={16} />
-                    </div>
-                  ) : (
-                    <div className="h-11 w-11 rounded-lg bg-[#8C271E]/12 dark:bg-[#8C271E]/22 border border-[#8C271E]/20 text-[#8C271E] dark:text-[#F08B82] flex items-center justify-center shrink-0">
-                      <Layers size={17} />
-                    </div>
-                  )}
-
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <p
-                        className={`text-[13.5px] font-semibold truncate leading-snug ${
-                          isCur
-                            ? 'text-[#8C271E] dark:text-[#F08B82]'
-                            : 'text-slate-900 dark:text-zinc-100'
-                        }`}
-                      >
-                        {draft.title || 'Sans titre'}
-                      </p>
-                      <span
-                        className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.2 text-[9px] font-semibold shrink-0 ${statusMeta.badgeClass}`}
-                      >
-                        <span className={`h-1 w-1 rounded-full ${statusMeta.dotClass}`} />
-                        {statusMeta.label}
-                      </span>
-                    </div>
-                    <p className="font-mono text-[10.5px] text-slate-500 dark:text-zinc-400 truncate mt-0.5">
-                      {metaParts.join(' · ') || 'Brouillon'}
-                    </p>
-                  </div>
-
-                  {linkedGrp ? (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (isCur) onTogglePlay();
-                        else onPlayTrack(linkedGrp.latestTrack, [linkedGrp.latestTrack]);
-                      }}
-                      aria-label={playingThis ? 'Pause' : `Lire ${linkedGrp.baseTitle}`}
-                      className={`h-9 w-9 rounded-full flex items-center justify-center shrink-0 active:scale-95 transition cursor-pointer ${
-                        isCur
-                          ? 'bg-[#8C271E] text-white shadow-sm shadow-[#8C271E]/30'
-                          : 'bg-slate-900/[0.06] dark:bg-white/[0.07] text-slate-800 dark:text-zinc-100 hover:bg-[#8C271E] hover:text-white'
-                      }`}
-                    >
-                      {playingThis ? (
-                        <Pause size={13} fill="currentColor" />
-                      ) : (
-                        <Play size={13} fill="currentColor" className="ml-0.5" />
-                      )}
-                    </button>
-                  ) : (
-                    <ChevronRight size={15} className="text-slate-400 shrink-0" />
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
-    );
-  };
-
-  // ===== CURATED FAVORITES COMPACT STRIP =====
-  const renderFavoritesStrip = (groups: TrackGroup[]) => {
-    const sliced = groups.slice(0, 8);
-    if (sliced.length === 0) return null;
-    const queue = sliced.map((g) => g.latestTrack);
-
-    return (
-      <section className="space-y-3">
-        {renderSectionHeader('Sélection', 'Coups de cœur', () => onShowAllTracks('favorites'))}
-
-        <div className="flex gap-2.5 overflow-x-auto snap-x snap-mandatory pb-1 -mx-3.5 px-3.5 sm:mx-0 sm:px-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {sliced.map((grp) => {
-            const trk = grp.latestTrack;
-            const isCur = currentTrackId === trk.id;
-            const playingThis = isCur && isPlaying;
-            return (
-              <div
-                key={grp.groupKey}
-                onClick={() => onOpenTrack(grp, trk.id)}
-                onContextMenu={(e) => onOpenTrackContextMenu(e, grp, trk.id, null)}
-                className={`w-[220px] sm:w-[238px] shrink-0 snap-start rounded-2xl p-2.5 flex items-center gap-3 border transition cursor-pointer active:scale-[0.985] ${
-                  isCur
-                    ? 'bg-[#8C271E]/12 dark:bg-[#8C271E]/22 border-[#8C271E]/45'
-                    : 'bg-gradient-to-br from-amber-500/[0.06] via-[var(--surface)] to-[#8C271E]/[0.05] dark:from-amber-500/[0.07] dark:via-[#161111] dark:to-[#8C271E]/[0.12] border-amber-500/20 dark:border-white/[0.08] hover:border-[#8C271E]/40'
-                }`}
-              >
-                <div className="relative h-12 w-12 rounded-xl overflow-hidden shrink-0 shadow-sm border border-black/10 dark:border-white/10">
-                  <TrackThumb group={grp} projects={projects} iconSize={18} />
-                  <span className="absolute top-1 left-1 h-4 w-4 rounded-full bg-black/55 backdrop-blur-xs flex items-center justify-center text-amber-400">
-                    <Star size={8} fill="currentColor" />
-                  </span>
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p
-                    className={`text-xs font-bold truncate ${
-                      isCur ? 'text-[#8C271E] dark:text-[#F08B82]' : 'text-slate-900 dark:text-zinc-100'
-                    }`}
-                  >
-                    {grp.baseTitle}
-                  </p>
-                  <p className="font-mono text-[10px] text-slate-500 dark:text-zinc-400 truncate mt-0.5">
-                    {grp.hasMultipleVersions
-                      ? `${grp.versions.length} versions`
-                      : fmtShortDate(trk.modifiedAt || trk.addedAt) || 'Favori'}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (isCur) onTogglePlay();
-                    else onPlayTrack(trk, queue);
-                  }}
-                  aria-label={playingThis ? 'Pause' : `Lire ${grp.baseTitle}`}
-                  className="h-8 w-8 rounded-full bg-[#8C271E] text-white flex items-center justify-center shrink-0 shadow-xs active:scale-95 transition cursor-pointer"
-                >
-                  {playingThis ? (
-                    <Pause size={12} fill="currentColor" />
-                  ) : (
-                    <Play size={12} fill="currentColor" className="ml-0.5" />
-                  )}
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-    );
-  };
-
-  // ===== AUTHENTIC WRITER'S NOTEBOOK LYRICS DECK =====
-  const renderLyricsNotebook = (
-    eyebrow: string,
-    title: string,
-    docs: LyricsDoc[],
-    showCreateBtn = false
-  ) => {
-    const sliced = docs.slice(0, 8);
-    if (sliced.length === 0 && !showCreateBtn) return null;
-
-    return (
-      <section className="space-y-3">
-        {renderSectionHeader(
-          eyebrow,
-          title,
-          sortedLyrics.length > 0 ? onShowAllLyrics : undefined,
-          showCreateBtn ? (
-            <button
-              type="button"
-              onClick={onCreateLyricsDoc}
-              title="Nouveau texte"
-              aria-label="Nouveau texte"
-              className="h-7 px-2.5 rounded-full bg-[#8C271E]/10 dark:bg-[#8C271E]/22 text-[#8C271E] dark:text-[#F08B82] hover:bg-[#8C271E] hover:text-white inline-flex items-center gap-1 text-[11px] font-semibold transition cursor-pointer"
-            >
-              <Feather size={11} />
-              <span>Écrire</span>
-            </button>
-          ) : null
-        )}
-
-        {sliced.length === 0 ? (
-          <div className="tempo-card rounded-2xl p-6 text-center space-y-2.5">
-            <p className="text-xs text-slate-500 dark:text-zinc-400">
-              Ton carnet d’écriture est encore vierge.
-            </p>
-            <button
-              type="button"
-              onClick={onCreateLyricsDoc}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#8C271E] text-white px-4 py-2 text-xs font-semibold cursor-pointer"
-            >
-              <Feather size={12} /> Ouvrir une page
-            </button>
-          </div>
-        ) : (
-          <div className="flex gap-3 overflow-x-auto snap-x snap-mandatory pb-1.5 -mx-3.5 px-3.5 sm:mx-0 sm:px-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {sliced.map((doc) => {
-              const st = LYRICS_STATUS_META[doc.status || 1];
-              const preview = stripLyricsPreview(doc.content, 4);
-              const linkedGrp = findGroupForLyrics(doc);
-
-              return (
-                <div
-                  key={doc.id}
-                  onClick={() => onOpenLyricsDoc(doc.id)}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    onOpenLyricsContextMenu(e, doc);
-                  }}
-                  className="w-[232px] sm:w-[254px] shrink-0 snap-start group cursor-pointer rounded-2xl border border-[#8C271E]/15 dark:border-white/[0.08] border-l-[3px] border-l-[#8C271E] bg-[#fcf9f6] dark:bg-[#171212] p-4 flex flex-col justify-between gap-3.5 shadow-sm hover:border-[#8C271E]/45 active:scale-[0.985] transition"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9.5px] font-semibold ${st.badge}`}
-                    >
-                      <span className={`h-1.5 w-1.5 rounded-full ${st.dot}`} />
-                      {st.label}
-                    </span>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <span className="font-mono text-[10px] text-slate-400 dark:text-zinc-500">
-                        {fmtShortDate(doc.lastModified)}
-                      </span>
-                      {linkedGrp && (
-                        <div className="h-6 w-6 rounded-md overflow-hidden border border-black/10 dark:border-white/15 shrink-0">
-                          <TrackThumb group={linkedGrp} projects={projects} iconSize={10} />
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  <p className="text-[12.5px] leading-[1.6] text-slate-700 dark:text-zinc-300 line-clamp-4 whitespace-pre-line italic font-normal min-h-[5.2rem]">
-                    {preview || 'Page blanche — pose tes premières mesures…'}
-                  </p>
-
-                  <div className="pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-slate-900 dark:text-zinc-100 truncate">
-                        {doc.title || 'Sans titre'}
-                      </p>
-                      <p className="font-mono text-[10px] text-slate-400 dark:text-zinc-500 truncate">
-                        {linkedGrp ? `Lié à ${linkedGrp.baseTitle}` : 'Texte libre'}
-                      </p>
-                    </div>
-                    <ArrowUpRight
-                      size={14}
-                      className="text-slate-400 group-hover:text-[#8C271E] dark:group-hover:text-[#F08B82] shrink-0 transition"
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
-    );
-  };
-
-  // ===== OPEN TODO STUDIO CHECKLIST BLOCK =====
-  const renderTodoPulse = () => {
-    const sliced = todoGroups.slice(0, 3);
-    if (sliced.length === 0) return null;
-
-    return (
-      <section className="space-y-3">
-        {renderSectionHeader('Chantiers', 'À peaufiner', () => onShowAllTracks('todo'))}
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-          {sliced.map((grp) => {
-            const trk = grp.latestTrack;
-            const pct = grp.todoTotal > 0 ? Math.round((grp.todoDone / grp.todoTotal) * 100) : 0;
-            const remaining = grp.todoTotal - grp.todoDone;
-            return (
-              <button
-                key={grp.groupKey}
-                type="button"
-                onClick={() => onOpenTrack(grp, trk.id)}
-                className="tempo-card rounded-2xl p-3.5 text-left space-y-2.5 hover:border-[#8C271E]/45 active:scale-[0.985] transition cursor-pointer"
-              >
-                <div className="flex items-center gap-2.5">
-                  <div className="h-10 w-10 rounded-lg overflow-hidden shrink-0 border border-black/10 dark:border-white/10">
-                    <TrackThumb group={grp} projects={projects} iconSize={15} />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-bold text-slate-900 dark:text-zinc-100 truncate">
-                      {grp.baseTitle}
-                    </p>
-                    <p className="font-mono text-[10px] text-[#8C271E] dark:text-[#F08B82] flex items-center gap-1 mt-0.5">
-                      <ListChecks size={10} />
-                      <span>
-                        {remaining} tâche{remaining > 1 ? 's' : ''} restante{remaining > 1 ? 's' : ''}
-                      </span>
-                    </p>
-                  </div>
-                </div>
-                <div className="h-1.5 w-full rounded-full bg-slate-200/80 dark:bg-white/[0.08] overflow-hidden">
-                  <div
-                    style={{ width: `${Math.max(8, pct)}%` }}
-                    className="h-full rounded-full bg-[#8C271E] dark:bg-[#E04F42]"
-                  />
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-    );
-  };
-
-  return (
-    <div className="space-y-6">
-      {/* ================= STUDIO SESSION OPENER + EDITORIAL FILTER RAIL ================= */}
-      <div className="space-y-3.5">
-        <div className="flex items-end justify-between gap-3">
-          <div className="space-y-0.5 min-w-0">
-            <h1 className="text-[22px] sm:text-[26px] font-bold tracking-tight text-slate-950 dark:text-zinc-50 leading-none">
-              {greeting.title}
-            </h1>
-            {totalStudioCount > 0 && (
-              <p className="font-mono text-[11px] text-slate-500 dark:text-zinc-400 pt-1">
-                {projects.length} projet{projects.length > 1 ? 's' : ''} · {trackGroups.length} son
-                {trackGroups.length > 1 ? 's' : ''} · {sortedLyrics.length} texte
-                {sortedLyrics.length > 1 ? 's' : ''}
-              </p>
-            )}
-          </div>
-          <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-[#8C271E]/10 dark:bg-[#8C271E]/22 px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-widest text-[#8C271E] dark:text-[#F08B82] shrink-0">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#8C271E] dark:bg-[#E04F42]" />
-            {greeting.cue}
-          </span>
-        </div>
-
-        {/* Understated Studio Segment Tabs (replaces Spotify pills!) */}
-        <div className="inline-flex w-full sm:w-auto items-center rounded-xl bg-slate-900/[0.045] dark:bg-white/[0.045] p-1 border border-slate-200/70 dark:border-white/[0.06]">
-          {FILTER_TABS.map((tab) => {
-            const active = homeFilter === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => onHomeFilterChange(tab.id)}
-                className={`flex-1 sm:flex-none rounded-lg px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                  active
-                    ? 'bg-white dark:bg-[#221919] text-[#8C271E] dark:text-[#F08B82] shadow-xs ring-1 ring-black/[0.04] dark:ring-[#8C271E]/35'
-                    : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Empty Sync State */}
-      {totalStudioCount === 0 && syncingDrive && <TrackCardSkeletonGrid count={6} />}
-
-      {totalStudioCount === 0 && !syncingDrive && (
-        <div className="tempo-card rounded-3xl p-8 text-center space-y-3">
-          <p className="text-sm font-semibold text-slate-800 dark:text-zinc-100">
-            Ton studio Rodwav est prêt.
-          </p>
-          <p className="text-xs text-slate-500 dark:text-zinc-400 max-w-sm mx-auto">
-            {!hasDriveSources
-              ? 'Connecte ton dossier Google Drive pour retrouver tous tes sons, versions, projets et textes ici.'
-              : 'Aucun son trouvé dans tes dossiers connectés pour le moment.'}
-          </p>
-          <button
-            type="button"
-            onClick={() => (!hasDriveSources ? onOpenDriveManager() : onSyncDrive())}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#8C271E] text-white px-4 py-2 text-xs font-semibold cursor-pointer"
-          >
-            <RefreshCw size={13} />
-            {!hasDriveSources ? 'Connecter Google Drive' : 'Synchroniser Google Drive'}
-          </button>
-        </div>
+        </section>
       )}
 
-      {/* ================= HERO "PIÈCE MAÎTRESSE" — ATMOSPHERIC STUDIO ANCHOR ================= */}
-      {hero && (
-        <section>
-          {hero.kind === 'project' &&
-            (() => {
-              const p = hero.project;
-              const trks = hero.tracks;
-              const isPlayingProj = isPlaying && trks.some((t) => t.id === currentTrackId);
-              const doneSteps = p.steps.filter((s) => s.done).length;
-              const totalSteps = p.steps.length;
-              const pct = totalSteps > 0 ? Math.round((doneSteps / totalSteps) * 100) : 0;
-              const durLabel = fmtTotalMinutes(trks);
-              const trackCovers = getProjectTrackIndividualCovers(trks);
-              const ambientCover = p.coverDataUrl || trackCovers[0] || null;
-
-              return (
-                <div
-                  onClick={() => onOpenProject(p.id)}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    onOpenProjectContextMenu(e, p);
-                  }}
-                  className="relative rounded-3xl overflow-hidden border border-[#8C271E]/25 dark:border-[#8C271E]/35 bg-[#161010] text-white shadow-xl shadow-[#8C271E]/10 dark:shadow-black/50 cursor-pointer group"
-                >
-                  {/* Atmospheric Cover Bleed */}
-                  {ambientCover ? (
-                    <img
-                      src={ambientCover}
-                      alt=""
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 h-full w-full object-cover scale-125 blur-3xl opacity-45"
-                    />
-                  ) : (
-                    <div
-                      aria-hidden="true"
-                      className={`pointer-events-none absolute inset-0 bg-gradient-to-br ${getGradientClass(p.coverGradient)} opacity-60`}
-                    />
-                  )}
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 bg-gradient-to-br from-[#160f0f]/80 via-[#120d0d]/82 to-[#0b0808]/95"
-                  />
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute top-0 inset-x-0 h-[2px] bg-gradient-to-r from-[#E04F42] via-[#8C271E] to-transparent"
-                  />
-
-                  <div className="relative z-10 p-4 sm:p-6 space-y-4">
-                    {/* Top Eyebrow Row */}
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-[#F08B82]">
-                        <span className="h-1.5 w-1.5 rounded-full bg-[#E04F42] animate-pulse" />
-                        Pièce maîtresse · {fmtProjectKind(p.kind)}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onOpenProjectContextMenu(e, p);
-                        }}
-                        aria-label={`Options de ${p.title}`}
-                        title="Dupliquer, partager ou supprimer"
-                        className="h-8 w-8 rounded-full bg-white/10 hover:bg-white/18 text-white/85 flex items-center justify-center active:scale-95 transition cursor-pointer"
-                      >
-                        <MoreHorizontal size={15} />
-                      </button>
-                    </div>
-
-                    {/* Main Cover + Info */}
-                    <div className="flex items-center gap-4 sm:gap-5">
-                      <div className="h-24 w-24 sm:h-32 sm:w-32 rounded-2xl overflow-hidden shadow-2xl shadow-black/60 ring-1 ring-white/15 shrink-0 transition group-hover:scale-[1.02]">
-                        <ProjectCoverArtwork
-                          title={p.title}
-                          projectCoverUrl={p.coverDataUrl}
-                          trackCoverUrls={trackCovers}
-                          gradientId={p.coverGradient}
-                        />
-                      </div>
-
-                      <div className="min-w-0 flex-1 space-y-2">
-                        <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-white leading-tight truncate">
-                          {p.title}
-                        </h2>
-                        <p className="font-mono text-[11px] text-zinc-300/85 truncate">
-                          {trks.length} titre{trks.length > 1 ? 's' : ''}
-                          {durLabel ? ` · ${durLabel}` : ''}
-                          {totalSteps > 0 ? ` · ${doneSteps}/${totalSteps} TODO` : ''}
-                        </p>
-
-                        {/* Action Row */}
-                        <div className="flex items-center gap-2 pt-1">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (trks.length === 0) {
-                                onOpenProject(p.id);
-                                return;
-                              }
-                              if (isPlayingProj) onTogglePlay();
-                              else onPlayTrack(trks[0], trks);
-                            }}
-                            className="inline-flex items-center gap-1.5 rounded-full bg-white text-zinc-950 hover:bg-zinc-100 px-4 py-2 text-xs font-bold shadow-md active:scale-95 transition cursor-pointer"
-                          >
-                            {isPlayingProj ? (
-                              <>
-                                <Pause size={13} fill="currentColor" />
-                                <span>Pause</span>
-                              </>
-                            ) : (
-                              <>
-                                <Play size={13} fill="currentColor" className="ml-0.5" />
-                                <span>Écouter</span>
-                              </>
-                            )}
-                          </button>
-
-                          <span className="inline-flex items-center gap-1 rounded-full bg-white/10 hover:bg-white/16 border border-white/10 px-3 py-2 text-xs font-semibold text-white/90 transition">
-                            <span>Ouvrir</span>
-                            <ArrowUpRight size={13} />
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Tracklist Preview Strip OR Progress Bar */}
-                    {(trks.length > 0 || totalSteps > 0) && (
-                      <div className="pt-3 border-t border-white/10 space-y-2.5">
-                        {trks.length > 0 && (
-                          <div className="flex items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                            {trks.slice(0, 4).map((trk, i) => {
-                              const active = currentTrackId === trk.id;
-                              return (
-                                <button
-                                  key={trk.id}
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    if (active) onTogglePlay();
-                                    else onPlayTrack(trk, trks);
-                                  }}
-                                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] shrink-0 transition cursor-pointer ${
-                                    active
-                                      ? 'bg-[#8C271E] text-white font-semibold'
-                                      : 'bg-white/[0.07] hover:bg-white/[0.14] text-zinc-200'
-                                  }`}
-                                >
-                                  <span className="font-mono text-[10px] opacity-65">
-                                    {String(i + 1).padStart(2, '0')}
-                                  </span>
-                                  <span className="max-w-[130px] truncate">
-                                    {trk.manualGroupTitle || trk.title}
-                                  </span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-
-                        {totalSteps > 0 && (
-                          <div className="flex items-center gap-2.5">
-                            <div className="flex-1 h-1 rounded-full bg-white/12 overflow-hidden">
-                              <div
-                                style={{ width: `${pct}%` }}
-                                className="h-full rounded-full bg-gradient-to-r from-[#8C271E] to-[#F08B82]"
-                              />
-                            </div>
-                            <span className="font-mono text-[10px] text-zinc-400 shrink-0">
-                              {pct}%
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
+      {/* ================= UNIFIED WRITING & DRAFTS ROW (SAME MINIMALIST GRAMMAR) ================= */}
+      {(sortedLyrics.length > 0 || sortedDrafts.length > 0) && (
+        <section
+          className={`grid grid-cols-1 ${
+            sortedLyrics.length > 0 && sortedDrafts.length > 0 ? 'lg:grid-cols-2' : ''
+          } gap-5`}
+        >
+          {/* Textes récents */}
+          {sortedLyrics.length > 0 && (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
+                  Textes récents
+                </h2>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={onCreateLyricsDoc}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-[#8C271E] dark:text-[#F08B82] hover:opacity-80 transition cursor-pointer"
+                  >
+                    <Plus size={13} />
+                    <span>Écrire</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onShowAllLyrics}
+                    className="inline-flex items-center gap-0.5 text-xs font-medium text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 transition cursor-pointer"
+                  >
+                    <span>Tout voir</span>
+                    <ChevronRight size={13} />
+                  </button>
                 </div>
-              );
-            })()}
+              </div>
 
-          {hero.kind === 'track' &&
-            (() => {
-              const grp = hero.group;
-              const trk = grp.latestTrack;
-              const isCur = currentTrackId === trk.id;
-              const playingThis = isCur && isPlaying;
-              const eff = resolveEffectiveTrackCover(
-                trk,
-                projects,
-                grp.groupKey,
-                grp.versions.map((v) => v.track)
-              );
-              const ambientCover = eff.coverDataUrl || eff.cloudCoverUrl || null;
-
-              return (
-                <div
-                  onClick={() => onOpenTrack(grp, trk.id)}
-                  onContextMenu={(e) => onOpenTrackContextMenu(e, grp, trk.id, null)}
-                  className="relative rounded-3xl overflow-hidden border border-[#8C271E]/25 dark:border-[#8C271E]/35 bg-[#161010] text-white shadow-xl cursor-pointer group"
-                >
-                  {ambientCover && (
-                    <img
-                      src={ambientCover}
-                      alt=""
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 h-full w-full object-cover scale-125 blur-3xl opacity-45"
-                    />
-                  )}
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 bg-gradient-to-br from-[#160f0f]/82 via-[#120d0d]/85 to-[#0b0808]/95"
-                  />
-                  <div className="relative z-10 p-4 sm:p-6 flex items-center gap-4 sm:gap-5">
-                    <div className="h-24 w-24 sm:h-28 sm:w-28 rounded-2xl overflow-hidden shadow-2xl ring-1 ring-white/15 shrink-0">
-                      <TrackThumb group={grp} projects={projects} iconSize={28} />
-                    </div>
-                    <div className="min-w-0 flex-1 space-y-2">
-                      <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-[#F08B82]">
-                        <span className="h-1.5 w-1.5 rounded-full bg-[#E04F42]" />
-                        {grp.todoTotal > grp.todoDone ? 'Priorité studio' : 'En rotation'}
+              <div className="tempo-card rounded-2xl overflow-hidden divide-y divide-[var(--border)]">
+                {sortedLyrics.slice(0, 4).map((doc) => {
+                  const firstLine = stripLyricsFirstLine(doc.content);
+                  const linkedGrp = findGroupForLyrics(doc);
+                  return (
+                    <div
+                      key={doc.id}
+                      onClick={() => onOpenLyricsDoc(doc.id)}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        onOpenLyricsContextMenu(e, doc);
+                      }}
+                      className="flex items-center gap-3 px-3.5 py-2.5 hover:bg-black/[0.02] dark:hover:bg-white/[0.03] transition cursor-pointer"
+                    >
+                      {linkedGrp ? (
+                        <div className="h-9 w-9 rounded-lg overflow-hidden border border-[var(--border)] shrink-0">
+                          <TrackThumb group={linkedGrp} projects={projects} iconSize={14} />
+                        </div>
+                      ) : (
+                        <div className="h-9 w-9 rounded-lg bg-[var(--surface-muted)] text-slate-500 dark:text-zinc-400 flex items-center justify-center shrink-0">
+                          <FileText size={15} />
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[13px] font-semibold text-slate-900 dark:text-zinc-100 truncate">
+                          {doc.title || 'Sans titre'}
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate mt-0.5">
+                          {firstLine || 'Page blanche'}
+                        </p>
+                      </div>
+                      <span className="text-[11px] text-slate-400 dark:text-zinc-500 shrink-0">
+                        {fmtShortDate(doc.lastModified)}
                       </span>
-                      <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-white truncate">
-                        {grp.baseTitle}
-                      </h2>
-                      <p className="font-mono text-[11px] text-zinc-300/85 truncate">
-                        {[
-                          grp.hasMultipleVersions
-                            ? `${grp.versions.length} versions`
-                            : grp.latestVersionLabel,
-                          trk.bpm ? `${trk.bpm} BPM` : null,
-                          trk.musicalKey || null,
-                          grp.todoTotal > 0 ? `TODO ${grp.todoDone}/${grp.todoTotal}` : null,
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </p>
-                      <div className="flex items-center gap-2 pt-0.5">
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Brouillons récents */}
+          {sortedDrafts.length > 0 && (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
+                  Brouillons récents
+                </h2>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={onCreateDraft}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-[#8C271E] dark:text-[#F08B82] hover:opacity-80 transition cursor-pointer"
+                  >
+                    <Plus size={13} />
+                    <span>Nouveau</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onShowAllDrafts}
+                    className="inline-flex items-center gap-0.5 text-xs font-medium text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 transition cursor-pointer"
+                  >
+                    <span>Tout voir</span>
+                    <ChevronRight size={13} />
+                  </button>
+                </div>
+              </div>
+
+              <div className="tempo-card rounded-2xl overflow-hidden divide-y divide-[var(--border)]">
+                {sortedDrafts.slice(0, 4).map((draft) => {
+                  const linkedGrp = findGroupForDraft(draft);
+                  const linkedProj = draft.linkedProjectId
+                    ? projectById.get(draft.linkedProjectId) || null
+                    : null;
+                  const statusMeta = DRAFT_STATUS_META[draft.status];
+                  const isCur = Boolean(linkedGrp && currentTrackId === linkedGrp.latestTrack.id);
+                  const playingThis = isCur && isPlaying;
+                  const meta = [
+                    draft.referenceSlots.length > 0
+                      ? `${draft.referenceSlots.length} réf${draft.referenceSlots.length > 1 ? 's' : ''}`
+                      : null,
+                    linkedProj?.title || linkedGrp?.baseTitle || null,
+                    fmtShortDate(draft.updatedAt || draft.createdAt) || null,
+                  ]
+                    .filter(Boolean)
+                    .slice(0, 2)
+                    .join(' · ');
+
+                  return (
+                    <div
+                      key={draft.id}
+                      onClick={() => onOpenDraft(draft.id)}
+                      className="flex items-center gap-3 px-3.5 py-2.5 hover:bg-black/[0.02] dark:hover:bg-white/[0.03] transition cursor-pointer"
+                    >
+                      {linkedGrp ? (
+                        <div className="h-9 w-9 rounded-lg overflow-hidden border border-[var(--border)] shrink-0">
+                          <TrackThumb group={linkedGrp} projects={projects} iconSize={14} />
+                        </div>
+                      ) : (
+                        <div className="h-9 w-9 rounded-lg bg-[var(--surface-muted)] text-slate-500 dark:text-zinc-400 flex items-center justify-center shrink-0">
+                          <Layers size={15} />
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <p className="text-[13px] font-semibold text-slate-900 dark:text-zinc-100 truncate">
+                            {draft.title || 'Sans titre'}
+                          </p>
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full shrink-0 ${statusMeta.dotClass}`}
+                            title={statusMeta.label}
+                          />
+                        </div>
+                        <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate mt-0.5">
+                          {meta || 'Brouillon'}
+                        </p>
+                      </div>
+
+                      {linkedGrp ? (
                         <button
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
                             if (isCur) onTogglePlay();
-                            else onPlayTrack(trk);
+                            else onPlayTrack(linkedGrp.latestTrack, [linkedGrp.latestTrack]);
                           }}
-                          className="inline-flex items-center gap-1.5 rounded-full bg-white text-zinc-950 px-4 py-2 text-xs font-bold shadow-md active:scale-95 transition cursor-pointer"
+                          aria-label={playingThis ? 'Pause' : `Lire ${linkedGrp.baseTitle}`}
+                          className={`h-8 w-8 rounded-full flex items-center justify-center shrink-0 active:scale-95 transition cursor-pointer ${
+                            isCur
+                              ? 'bg-[#8C271E] text-white'
+                              : 'bg-black/[0.045] dark:bg-white/[0.07] text-slate-700 dark:text-zinc-200 hover:bg-[#8C271E] hover:text-white'
+                          }`}
                         >
                           {playingThis ? (
-                            <>
-                              <Pause size={13} fill="currentColor" />
-                              <span>Pause</span>
-                            </>
+                            <Pause size={12} fill="currentColor" />
                           ) : (
-                            <>
-                              <Play size={13} fill="currentColor" className="ml-0.5" />
-                              <span>Écouter</span>
-                            </>
+                            <Play size={12} fill="currentColor" className="ml-0.5" />
                           )}
                         </button>
-                      </div>
+                      ) : (
+                        <ChevronRight size={14} className="text-slate-400 shrink-0" />
+                      )}
                     </div>
-                  </div>
-                </div>
-              );
-            })()}
-
-          {hero.kind === 'lyrics' &&
-            (() => {
-              const doc = hero.doc;
-              const preview = stripLyricsPreview(doc.content, 5);
-              return (
-                <div
-                  onClick={() => onOpenLyricsDoc(doc.id)}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    onOpenLyricsContextMenu(e, doc);
-                  }}
-                  className="rounded-3xl border border-[#8C271E]/25 dark:border-[#8C271E]/35 border-l-4 border-l-[#8C271E] bg-[#fcf9f6] dark:bg-[#171111] p-5 sm:p-6 space-y-3.5 shadow-lg cursor-pointer hover:border-[#8C271E]/50 transition"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-[#8C271E] dark:text-[#F08B82]">
-                      <Feather size={11} />
-                      Reprendre l’écriture
-                    </span>
-                    <span className="font-mono text-[10.5px] text-slate-400 dark:text-zinc-500">
-                      {fmtShortDate(doc.lastModified)}
-                    </span>
-                  </div>
-                  <div className="flex items-start gap-4">
-                    <div className="min-w-0 flex-1 space-y-2">
-                      <h2 className="text-xl font-bold tracking-tight text-slate-950 dark:text-white truncate">
-                        {doc.title || 'Sans titre'}
-                      </h2>
-                      <p className="text-[13px] leading-[1.65] text-slate-600 dark:text-zinc-300 italic whitespace-pre-line line-clamp-5">
-                        {preview || 'Page blanche — continue ton texte…'}
-                      </p>
-                    </div>
-                    {hero.linkedGroup ? (
-                      <div className="h-16 w-16 rounded-xl overflow-hidden border border-black/10 dark:border-white/15 shrink-0 shadow-md">
-                        <TrackThumb group={hero.linkedGroup} projects={projects} iconSize={20} />
-                      </div>
-                    ) : (
-                      <div className="h-12 w-12 rounded-xl bg-[#8C271E]/12 dark:bg-[#8C271E]/22 text-[#8C271E] dark:text-[#F08B82] flex items-center justify-center shrink-0">
-                        <FileText size={20} />
-                      </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })()}
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </section>
-      )}
-
-      {/* ================= VARIED EDITORIAL STUDIO BODY ================= */}
-      {homeFilter === 'all' && (
-        <div className="space-y-7">
-          {renderProjectsDeck('Sur l’établi', 'Projets & Playlists', projects, playlists, true)}
-          {renderRecentDraftsSection(5)}
-          {renderStudioTracklist('Écoute studio', 'Derniers sons', trackGroups, 'all', 5)}
-          {renderLyricsNotebook('Écriture', 'Carnet de textes', sortedLyrics, true)}
-          {renderFavoritesStrip(favoriteGroups)}
-          {renderTodoPulse()}
-        </div>
-      )}
-
-      {homeFilter === 'projects' && (
-        <div className="space-y-7">
-          {renderProjectsDeck('En studio', 'Projets en cours', activeProjects, [], true)}
-          {(playlists.length > 0 || archivedProjects.length > 0) &&
-            renderProjectsDeck('Archives & Sélections', 'Playlists & Sortis', archivedProjects, playlists, false)}
-        </div>
-      )}
-
-      {homeFilter === 'tracks' && (
-        <div className="space-y-7">
-          {renderTodoPulse()}
-          {renderFavoritesStrip(favoriteGroups)}
-          {renderStudioTracklist('Bibliothèque', 'Derniers sons', trackGroups, 'all', 8)}
-        </div>
-      )}
-
-      {homeFilter === 'lyrics' && (
-        <div className="space-y-7">
-          {renderLyricsNotebook('Écriture', 'Textes récents', sortedLyrics, true)}
-          {orphanLyrics.length > 0 &&
-            renderLyricsNotebook('Brouillons', 'Textes libres (sans son)', orphanLyrics, false)}
-        </div>
       )}
     </div>
   );

@@ -1,8 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
-  ArrowDownAZ,
-  Calendar,
   ChevronLeft,
   GitBranch,
   Layers,
@@ -774,30 +772,38 @@ export function MusicView({
       : filteredPlaylists;
 
     return (
-          <section className="space-y-3.5 pt-1">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-3 flex-wrap">
-                <h2 className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
-                  {compact ? 'Projets & Playlists' : 'Albums, EP, Mixtapes & Playlists'}
-                </h2>
+          <section className="space-y-4">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div className="space-y-2.5">
+                {!compact && (
+                  <div className="hidden md:block">
+                    <h1 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-zinc-50">
+                      Projets
+                    </h1>
+                    <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                      {state.musicProjects.length} projet{state.musicProjects.length > 1 ? 's' : ''} · {playlists.length} playlist
+                      {playlists.length > 1 ? 's' : ''}
+                    </p>
+                  </div>
+                )}
                 {!compact && totalAllCount > 0 && (
-                  <div className="inline-flex items-center flex-wrap rounded-xl bg-slate-100 dark:bg-zinc-900 p-0.5">
+                  <div className="flex items-center gap-1.5 flex-wrap">
                     {(
                       [
                         ['all', `Tous (${totalAllCount})`],
                         ['active', `En cours (${activeProjCount})`],
                         ['playlists', `Playlists (${playlists.length})`],
-                        ['archived', `Archives / Sortis (${archivedProjCount})`],
+                        ['archived', `Archives (${archivedProjCount})`],
                       ] as const
                     ).map(([id, lbl]) => (
                       <button
                         key={id}
                         type="button"
                         onClick={() => setProjectStatusFilter(id)}
-                        className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                        className={`rounded-full px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
                           projectStatusFilter === id
-                            ? 'bg-[#8C271E] text-white shadow-2xs'
-                            : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100'
+                            ? 'bg-slate-900 dark:bg-white text-white dark:text-zinc-950'
+                            : 'bg-[var(--surface)] border border-[var(--border)] text-slate-600 dark:text-zinc-400 hover:text-slate-950 dark:hover:text-zinc-100'
                         }`}
                       >
                         {lbl}
@@ -806,32 +812,13 @@ export function MusicView({
                   </div>
                 )}
               </div>
-              {compact ? (
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setShowNewProj(true)}
-                    className="inline-flex items-center gap-1 rounded-full bg-[#8C271E] hover:bg-[#A32E24] text-white px-3 py-1 text-[11px] font-semibold shadow-xs shadow-[#8C271E]/25 transition cursor-pointer"
-                  >
-                    <Plus size={12} /> Nouveau
-                  </button>
-                  {totalAllCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setSubTab('projects')}
-                      className="text-xs font-medium text-[#8C271E] dark:text-[#E56B5F] hover:underline cursor-pointer"
-                    >
-                      Tout voir ({totalAllCount}) →
-                    </button>
-                  )}
-                </div>
-              ) : (
+              {!compact && (
                 <button
                   type="button"
                   onClick={() => setShowNewProj(true)}
-                  className="inline-flex items-center gap-1 rounded-xl bg-[#8C271E] hover:bg-[#A32E24] text-white px-3.5 py-2 text-xs font-semibold shadow-xs shadow-[#8C271E]/25 transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#8C271E] hover:bg-[#A32E24] text-white px-4 py-2 text-xs font-semibold transition cursor-pointer"
                 >
-                  <Plus size={13} /> Nouveau projet / playlist
+                  <Plus size={13} /> Nouveau
                 </button>
               )}
             </div>
@@ -1043,7 +1030,8 @@ export function MusicView({
     onHasActiveSubPageChange?.(hasActiveSubPage);
   }, [hasActiveSubPage, onHasActiveSubPageChange]);
 
-  const canGoBack = hasActiveSubPage || (subTab !== 'dashboard' && subTab !== 'search');
+  const isSecondaryView = subTab === 'search' || subTab === 'profile';
+  const canGoBack = hasActiveSubPage || isSecondaryView || (subTab === 'lyrics' && lyricsDocOpen);
 
   const handleFixedBack = () => {
     if (isSettingsOpen || isDocsOpen) {
@@ -1070,7 +1058,7 @@ export function MusicView({
       setCloseLyricsDocNonce((n) => n + 1);
       return;
     }
-    if (subTab !== 'dashboard' && subTab !== 'search') {
+    if (isSecondaryView) {
       onSubTabChange(returnRootTab);
     }
   };
@@ -1376,76 +1364,87 @@ export function MusicView({
       {/* ================= TAB: PROJETS (ALBUMS, EP, SINGLES, MIXTAPES, PLAYLISTS) ================= */}
       {subTab === 'projects' && <div className="space-y-6">{renderProjectsSection(false)}</div>}
 
-      {/* ================= TAB 2: BIBLIOTHÈQUE COMPLÈTE (CARTES CLIQUABLES + VERSIONS) ================= */}
+      {/* ================= TAB 2: BIBLIOTHÈQUE COMPLÈTE (MINIMALISTE & FLUIDE) ================= */}
       {subTab === 'library' && (
         <div className="space-y-4">
-          {/* Search + Filters + Grouping + Sort Bar */}
-          <div className="tempo-card rounded-2xl p-3 space-y-2.5">
-            <div className="flex flex-col sm:flex-row gap-2">
+          {/* Desktop Title */}
+          <div className="hidden md:flex items-end justify-between gap-4">
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-zinc-50">
+                Sons
+              </h1>
+              <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                {trackGroups.length} morceau{trackGroups.length > 1 ? 'x' : ''} · {state.musicTracks.length} fichier
+                {state.musicTracks.length > 1 ? 's' : ''}
+              </p>
+            </div>
+            {filteredLibraryGroups.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const q = filteredLibraryGroups.map(getActiveTrackForGroup);
+                  if (q.length > 0) void player.playShuffled(q);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#8C271E] hover:bg-[#A32E24] text-white px-4 py-2 text-xs font-semibold transition cursor-pointer"
+              >
+                <Shuffle size={13} />
+                <span>Lecture aléatoire</span>
+              </button>
+            )}
+          </div>
+
+          {/* Streamlined Search + Filters + Compact Sort */}
+          <div className="space-y-2.5">
+            <div className="flex items-center gap-2">
               <div className="relative flex-1">
                 <Search
-                  size={14}
-                  className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                  size={15}
+                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
                 />
                 <input
                   type="text"
                   value={libSearch}
                   onChange={(e) => setLibSearch(e.target.value)}
-                  placeholder="Rechercher un projet, une version (ex. Project 306) ou une note…"
-                  className="w-full rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-900 pl-9 pr-3 py-2 text-xs outline-none focus:border-slate-400 dark:focus:border-zinc-600"
+                  placeholder="Rechercher un son, une version…"
+                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] pl-10 pr-3.5 py-2.5 text-sm sm:text-xs outline-none focus:border-[var(--border-strong)] transition"
                 />
               </div>
 
-              {/* Group vs All Versions Toggle + Shuffle Button */}
-              <div className="flex items-center gap-1.5 shrink-0">
+              {filteredLibraryGroups.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => setGroupVersions((v) => !v)}
-                  className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium border transition cursor-pointer shrink-0 ${
-                    groupVersions
-                      ? 'bg-[#8C271E] text-white border-[#8C271E] shadow-xs shadow-[#8C271E]/25'
-                      : 'border-slate-200 dark:border-zinc-800 text-slate-600 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800'
-                  }`}
+                  title="Lecture aléatoire"
+                  aria-label="Lecture aléatoire"
+                  onClick={() => {
+                    const q = filteredLibraryGroups.map(getActiveTrackForGroup);
+                    if (q.length > 0) void player.playShuffled(q);
+                  }}
+                  className="md:hidden h-10 w-10 inline-flex items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] text-slate-600 dark:text-zinc-300 active:scale-95 transition cursor-pointer shrink-0"
                 >
-                  {groupVersions ? <GitBranch size={13} /> : <Layers size={13} />}
-                  {groupVersions ? 'Versions regroupées' : 'Toutes les versions'}
+                  <Shuffle size={15} />
                 </button>
-                {filteredLibraryGroups.length > 0 && (
-                  <button
-                    type="button"
-                    title="Lecture aléatoire (sans répétition)"
-                    aria-label="Lecture aléatoire"
-                    onClick={() => {
-                      const q = filteredLibraryGroups.map(getActiveTrackForGroup);
-                      if (q.length > 0) void player.playShuffled(q);
-                    }}
-                    className="h-9 w-9 inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-zinc-800 text-slate-600 dark:text-zinc-300 hover:text-slate-950 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-zinc-800 transition cursor-pointer shrink-0"
-                  >
-                    <Shuffle size={14} />
-                  </button>
-                )}
-              </div>
+              )}
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
               {/* Filter Pills */}
-              <div className="flex items-center gap-1 flex-wrap">
+              <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 {(
                   [
                     ['all', `Tous (${groupVersions ? trackGroups.length : state.musicTracks.length})`, null],
                     ['favorites', `Favoris (${favoriteGroups.length})`, Star],
-                    ['todo', 'Avec TODO', ListChecks],
-                    ['archived', 'Archives & Masters', Archive],
+                    ['todo', 'À travailler', ListChecks],
+                    ['archived', 'Archives', Archive],
                   ] as const
                 ).map(([id, label, Icon]) => (
                   <button
                     key={id}
                     type="button"
                     onClick={() => setLibFilter(id)}
-                    className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition cursor-pointer ${
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium shrink-0 transition cursor-pointer ${
                       libFilter === id
-                        ? 'bg-[#8C271E] text-white shadow-2xs'
-                        : 'bg-slate-100 dark:bg-zinc-800/80 text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100'
+                        ? 'bg-slate-900 dark:bg-white text-white dark:text-zinc-950'
+                        : 'bg-[var(--surface)] border border-[var(--border)] text-slate-600 dark:text-zinc-400 hover:text-slate-950 dark:hover:text-zinc-100'
                     }`}
                   >
                     {Icon && (
@@ -1460,97 +1459,56 @@ export function MusicView({
                 ))}
               </div>
 
-              {/* Sort Pills */}
-              <div className="flex items-center gap-1">
-                <span className="text-[11px] text-slate-400 mr-0.5">Tri :</span>
+              {/* Compact Grouping + Sort Select */}
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
-                  onClick={() => setLibSort('recent')}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition cursor-pointer ${
-                    libSort === 'recent'
-                      ? 'bg-[#8C271E] text-white'
-                      : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-zinc-800'
+                  onClick={() => setGroupVersions((v) => !v)}
+                  title={groupVersions ? 'Regroupé par morceau' : 'Affichage de toutes les versions'}
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-medium border transition cursor-pointer ${
+                    groupVersions
+                      ? 'border-[var(--border)] bg-[var(--surface)] text-slate-600 dark:text-zinc-300'
+                      : 'border-[#8C271E]/40 bg-[#8C271E]/10 text-[#8C271E] dark:text-[#F08B82]'
                   }`}
                 >
-                  <Calendar size={11} /> Récent
+                  {groupVersions ? <GitBranch size={11} /> : <Layers size={11} />}
+                  <span className="hidden sm:inline">
+                    {groupVersions ? 'Regroupé' : 'Toutes versions'}
+                  </span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setLibSort('name')}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition cursor-pointer ${
-                    libSort === 'name'
-                      ? 'bg-[#8C271E] text-white'
-                      : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-zinc-800'
-                  }`}
+
+                <select
+                  aria-label="Trier les sons"
+                  value={libSort}
+                  onChange={(e) => setLibSort(e.target.value as LibrarySort)}
+                  className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[11px] font-medium text-slate-700 dark:text-zinc-200 outline-none cursor-pointer"
                 >
-                  <ArrowDownAZ size={11} /> Nom
-                </button>
-                {groupVersions && (
-                  <button
-                    type="button"
-                    onClick={() => setLibSort('versions')}
-                    className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition cursor-pointer ${
-                      libSort === 'versions'
-                        ? 'bg-[#8C271E] text-white'
-                        : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-zinc-800'
-                    }`}
-                  >
-                    <GitBranch size={11} /> Versions
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setLibSort('rating')}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition cursor-pointer ${
-                    libSort === 'rating'
-                      ? 'bg-[#8C271E] text-white'
-                      : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-zinc-800'
-                  }`}
-                >
-                  Note
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLibSort('potential')}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition cursor-pointer ${
-                    libSort === 'potential'
-                      ? 'bg-[#8C271E] text-white'
-                      : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-zinc-800'
-                  }`}
-                >
-                  ↗ Potentiel
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLibSort('gap')}
-                  title="Trier par écart Potentiel − Note actuelle (titres prioritaires)"
-                  className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition cursor-pointer ${
-                    libSort === 'gap'
-                      ? 'bg-[#8C271E] text-white'
-                      : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-zinc-800'
-                  }`}
-                >
-                  Δ Écart
-                </button>
+                  <option value="recent">Tri : Récent</option>
+                  <option value="name">Tri : Nom</option>
+                  {groupVersions && <option value="versions">Tri : Versions</option>}
+                  <option value="rating">Tri : Note</option>
+                  <option value="potential">Tri : Potentiel</option>
+                  <option value="gap">Tri : Écart</option>
+                </select>
               </div>
             </div>
           </div>
 
-          {/* Clickable Cards Grid (with shimmer skeleton while syncing Drive!) */}
+          {/* Clean Cards Grid */}
           {filteredLibraryGroups.length === 0 ? (
             syncingDrive || autoSyncingDrive ? (
               <TrackCardSkeletonGrid count={6} />
             ) : (
-              <div className="tempo-card rounded-3xl p-10 text-center space-y-2">
-                <p className="text-xs text-slate-400">
+              <div className="tempo-card rounded-2xl p-10 text-center space-y-2">
+                <p className="text-xs text-slate-500 dark:text-zinc-400">
                   {state.musicTracks.length === 0
-                    ? 'Aucun MP3 dans ta bibliothèque. Clique sur « Sync » ci-dessus.'
+                    ? 'Aucun MP3 dans ta bibliothèque. Synchronise ton Google Drive.'
                     : 'Aucun morceau ne correspond à ce filtre.'}
                 </p>
               </div>
             )
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
               {filteredLibraryGroups.map((group) => {
                 const activeTrack = getActiveTrackForGroup(group);
                 const isCurrent = player.currentTrack?.id === activeTrack.id;

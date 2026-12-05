@@ -1,22 +1,17 @@
 import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
-  CheckCircle2,
   Gamepad2,
   HardDrive,
   LogOut,
   Maximize,
   Minimize,
-  Monitor,
   RefreshCw,
-  Smartphone,
   Sparkles,
   Sun,
-  Tablet,
   Tv,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { useAudioPlayer } from '../../context/AudioPlayerContext';
 import { focusFirstTvElement } from '../../lib/tvNavigation';
 
 interface TvSettingsConnectViewProps {
@@ -43,7 +38,6 @@ export function TvSettingsConnectView({
     syncAllConnectedDrives,
     disconnectGoogleCloud,
   } = useApp();
-  const { localDevice, remoteDevice, isRemotePlayback, transferToThisDevice } = useAudioPlayer();
 
   const [syncing, setSyncing] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(() =>
@@ -85,36 +79,26 @@ export function TvSettingsConnectView({
   return (
     <div className="space-y-8 pb-12 max-w-6xl">
       <div>
-        <h1 className="text-4xl font-extrabold tracking-tight text-white">TV &amp; Rowav Connect</h1>
+        <h1 className="text-4xl font-extrabold tracking-tight text-white">Paramètres TV</h1>
         <p className="text-base text-zinc-400 mt-1">
-          Contrôle multi-appareils, affichage salon, synchronisation Google Drive et télécommande.
+          Affichage salon, synchronisation Google Drive et télécommande.
         </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Card 1: Rowav Connect */}
+        {/* Card 1: Session Salon */}
         <div className="rounded-3xl border border-white/12 bg-white/[0.04] p-6 space-y-5">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <span className="h-12 w-12 rounded-2xl bg-[#8C271E]/30 border border-[#E05A4E]/40 text-[#FFCCC6] flex items-center justify-center">
-                <Tv size={24} />
-              </span>
-              <div>
-                <h2 className="text-xl font-bold text-white">Rowav Connect</h2>
-                <p className="text-xs text-zinc-400">Pilotage temps réel depuis iPhone, Android ou PC</p>
-              </div>
-            </div>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 border border-emerald-400/35 px-3 py-1 text-xs font-bold text-emerald-300">
-              <CheckCircle2 size={13} />
-              Actif
+          <div className="flex items-center gap-3">
+            <span className="h-12 w-12 rounded-2xl bg-[#8C271E]/30 border border-[#E05A4E]/40 text-[#FFCCC6] flex items-center justify-center">
+              <Tv size={24} />
             </span>
+            <div>
+              <h2 className="text-xl font-bold text-white">Rodwav TV</h2>
+              <p className="text-xs text-zinc-400">Lecture autonome sur grand écran</p>
+            </div>
           </div>
 
           <div className="rounded-2xl bg-black/35 border border-white/10 p-4 space-y-2 text-sm">
-            <div className="flex items-center justify-between text-zinc-300">
-              <span>Cet appareil</span>
-              <span className="font-bold text-white">{localDevice.name}</span>
-            </div>
             <div className="flex items-center justify-between text-zinc-300">
               <span>Compte synchronisé</span>
               <span className="font-mono text-xs text-zinc-200 truncate max-w-[230px]">
@@ -128,31 +112,6 @@ export function TvSettingsConnectView({
               </span>
             </div>
           </div>
-
-          {isRemotePlayback && remoteDevice ? (
-            <button
-              type="button"
-              data-tv-focusable="true"
-              data-tv-autofocus="true"
-              data-tv-scale="pill"
-              onClick={() => void transferToThisDevice()}
-              className="w-full rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white py-4 px-5 text-base font-bold flex items-center justify-center gap-3 cursor-pointer"
-            >
-              {remoteDevice.type === 'mobile' ? (
-                <Smartphone size={20} />
-              ) : remoteDevice.type === 'tablet' ? (
-                <Tablet size={20} />
-              ) : (
-                <Monitor size={20} />
-              )}
-              <span>Transférer la lecture de {remoteDevice.name} vers cette TV</span>
-            </button>
-          ) : (
-            <p className="text-sm text-zinc-400 leading-relaxed">
-              Ouvre Rodwav sur ton téléphone connecté au même compte pour changer de titre, mettre
-              en pause ou gérer la file d’attente de cette TV depuis ton canapé.
-            </p>
-          )}
         </div>
 
         {/* Card 2: Google Drive Sync */}
@@ -196,7 +155,7 @@ export function TvSettingsConnectView({
           <button
             type="button"
             data-tv-focusable="true"
-            data-tv-autofocus={!isRemotePlayback ? 'true' : undefined}
+            data-tv-autofocus="true"
             data-tv-scale="pill"
             disabled={syncing || autoSyncingDrive || driveSources.length === 0}
             onClick={() => void handleSyncDrive()}

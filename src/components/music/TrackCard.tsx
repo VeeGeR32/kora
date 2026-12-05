@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   Disc3,
-  GitBranch,
   ListChecks,
   MoreHorizontal,
   Music2,
@@ -46,7 +45,7 @@ function fmtShortDate(iso?: string): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
+  return d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
 }
 
 function fmtDuration(sec?: number): string {
@@ -126,7 +125,16 @@ export function TrackCard({
   const todos = track.todos || [];
   const todoDone = todos.filter((t) => t.done).length;
   const todoTotal = todos.length;
-  const description = track.description?.trim() || group.description;
+
+  const secondaryParts = [
+    activeEntry.versionLabel !== 'Original'
+      ? activeEntry.versionLabel
+      : group.hasMultipleVersions
+      ? `${group.versions.length} ver.`
+      : null,
+    statusMeta.shortLabel,
+    track.durationSec ? fmtDuration(track.durationSec) : fmtShortDate(track.modifiedAt || track.addedAt),
+  ].filter(Boolean);
 
   return (
     <div
@@ -143,213 +151,140 @@ export function TrackCard({
         e.preventDefault();
         onOpenContextMenu(e, group, track.id, null);
       }}
-      title="Clic sur la carte pour ouvrir la page du morceau · Clic sur ▶ pour lire · Clic droit pour options"
-      className={`group relative rounded-lg border p-3.5 transition-all cursor-pointer select-none flex flex-col justify-between gap-3 ${
+      className={`group relative rounded-2xl border p-3 transition cursor-pointer select-none flex items-center gap-3 ${
         isCurrentTrack
-          ? 'border-[#8C271E]/65 dark:border-[#8C271E]/75 bg-[#8C271E]/[0.04] dark:bg-[#8C271E]/[0.11] ring-1 ring-[#8C271E]/25 shadow-sm'
-          : 'border-slate-200/80 dark:border-zinc-800/80 bg-white dark:bg-[#141010] hover:border-[#8C271E]/35 dark:hover:border-[#8C271E]/45 hover:shadow-sm'
+          ? 'border-[#8C271E]/55 bg-[#8C271E]/[0.05] dark:bg-[#8C271E]/[0.13]'
+          : 'tempo-card hover:border-[var(--border-strong)]'
       }`}
     >
-      {/* Top Row: Playable Cover + Title + Star / Context Menu Trigger */}
-      <div className="flex items-start gap-3">
-        {/* Square Cover = Dedicated Play/Pause Button (stops propagation so card click opens song page!) */}
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onPlay(track);
-          }}
-          aria-label={isPlaying ? `Mettre en pause ${group.baseTitle}` : `Lire ${group.baseTitle}`}
-          title={isPlaying ? 'Pause' : 'Lire ce morceau'}
-          className={`relative group/play shrink-0 rounded-md overflow-hidden border border-slate-200/70 dark:border-zinc-800 shadow-xs cursor-pointer active:scale-95 transition ${
-            compact ? 'h-12 w-12' : 'h-14 w-14'
+      {/* Playable Square Cover */}
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onPlay(track);
+        }}
+        aria-label={isPlaying ? `Pause ${group.baseTitle}` : `Lire ${group.baseTitle}`}
+        className={`relative group/play shrink-0 rounded-xl overflow-hidden border border-[var(--border)] cursor-pointer active:scale-95 transition ${
+          compact ? 'h-11 w-11' : 'h-12 w-12'
+        }`}
+      >
+        {coverUrl ? (
+          <img src={coverUrl} alt={group.baseTitle} className="h-full w-full object-cover" />
+        ) : (
+          <div className={`h-full w-full bg-gradient-to-br ${gradCls} flex items-center justify-center`}>
+            <Disc3
+              size={18}
+              className={`text-white/90 ${isPlaying ? 'animate-spin' : ''}`}
+              style={isPlaying ? { animationDuration: '5s' } : undefined}
+            />
+          </div>
+        )}
+
+        <span
+          className={`absolute inset-0 text-white flex items-center justify-center transition ${
+            isCurrentTrack
+              ? 'bg-[#8C271E]/75 opacity-100'
+              : 'bg-black/45 opacity-0 group-hover/play:opacity-100 group-hover:opacity-90'
           }`}
         >
-          {coverUrl ? (
-            <img src={coverUrl} alt={group.baseTitle} className="h-full w-full object-cover" />
+          {isPlaying ? (
+            <Pause size={16} fill="currentColor" />
           ) : (
-            <div
-              className={`h-full w-full bg-gradient-to-br ${gradCls} flex items-center justify-center`}
-            >
-              <Disc3
-                size={compact ? 18 : 22}
-                className={`text-white/90 ${isPlaying ? 'animate-spin' : ''}`}
-                style={isPlaying ? { animationDuration: '5s' } : undefined}
-              />
-            </div>
+            <Play size={16} fill="currentColor" className="ml-0.5" />
           )}
+        </span>
+        {!isCurrentTrack && (
+          <span className="sm:hidden absolute bottom-1 right-1 h-4.5 w-4.5 rounded-full bg-black/70 text-white flex items-center justify-center">
+            <Play size={9} fill="currentColor" className="ml-0.5" />
+          </span>
+        )}
+      </button>
 
-          {/* Always-clear Play/Pause overlay (crisp pill on mobile, full overlay on hover/playing) */}
-          <span
-            className={`absolute inset-0 text-white flex items-center justify-center transition ${
+      {/* Essential Info Only (Title + Clean Single Meta Line) */}
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <h3
+            className={`text-[13.5px] font-semibold tracking-tight truncate ${
               isCurrentTrack
-                ? 'bg-[#8C271E]/75 opacity-100'
-                : 'bg-[#8C271E]/60 opacity-0 group-hover/play:opacity-100 group-hover:opacity-90'
+                ? 'text-[#8C271E] dark:text-[#F08B82]'
+                : 'text-slate-900 dark:text-zinc-100'
             }`}
           >
-            {isPlaying ? (
-              <Pause size={18} fill="currentColor" />
-            ) : (
-              <Play size={18} fill="currentColor" className="ml-0.5" />
-            )}
-          </span>
-          {!isCurrentTrack && (
-            <span className="sm:hidden absolute bottom-1 right-1 h-5 w-5 rounded-full bg-[#8C271E]/90 text-white flex items-center justify-center backdrop-blur-xs">
-              <Play size={10} fill="currentColor" className="ml-0.5" />
+            {group.baseTitle}
+          </h3>
+          {isOffline && (
+            <span
+              title="Disponible hors-ligne"
+              className="shrink-0 inline-flex items-center text-emerald-600 dark:text-emerald-400"
+            >
+              <Check size={11} strokeWidth={2.6} />
             </span>
           )}
-        </button>
+        </div>
 
-        {/* Title + Meta */}
-        <div className="min-w-0 flex-1">
-          <div className="flex items-start justify-between gap-1">
-            <h3
-              className={`text-sm font-semibold tracking-tight truncate leading-snug ${
-                isCurrentTrack
-                  ? 'text-[#8C271E] dark:text-[#E56B5F]'
-                  : 'text-slate-900 dark:text-zinc-100'
-              }`}
-            >
-              {group.baseTitle}
-            </h3>
+        <div className="flex items-center gap-2 mt-0.5 min-w-0 text-[11px] text-slate-500 dark:text-zinc-400">
+          <span className="truncate">{secondaryParts.join(' · ')}</span>
 
-            {/* Right Controls: Star + 3-dots menu */}
-            <div
-              className="flex items-center gap-0.5 shrink-0 -mr-1 -mt-0.5"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <button
-                type="button"
-                onClick={() => onToggleFavorite(group)}
-                aria-label={group.isFavorite ? 'Retirer des favoris' : 'Ajouter aux favoris'}
-                className={`h-7 w-7 rounded-lg flex items-center justify-center transition cursor-pointer ${
-                  group.isFavorite
-                    ? 'text-amber-400'
-                    : 'text-slate-300 dark:text-zinc-600 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 hover:text-amber-400'
-                }`}
-              >
-                <Star size={14} fill={group.isFavorite ? 'currentColor' : 'none'} />
-              </button>
-              <button
-                type="button"
-                onClick={(e) => onOpenContextMenu(e, group, track.id, null)}
-                aria-label="Options du morceau"
-                className="h-7 w-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-800 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800 transition cursor-pointer"
-              >
-                <MoreHorizontal size={15} />
-              </button>
-            </div>
-          </div>
-
-          {/* Version Badge + Status + Ratings + Duration (Single-Line, No Vertical Wrap) */}
-          <div className="flex items-center gap-1.5 flex-nowrap overflow-hidden whitespace-nowrap mt-1 min-w-0">
-            {activeEntry.versionLabel !== 'Original' && (
-              <span
-                title="Changer la version depuis la page du son"
-                className="shrink-0 inline-flex items-center gap-1 rounded-full bg-slate-100 dark:bg-zinc-800 px-2 py-0.5 font-mono text-[10px] font-medium text-slate-600 dark:text-zinc-300"
-              >
-                {group.hasMultipleVersions && (
-                  <GitBranch size={9} className="text-slate-400 dark:text-zinc-500" />
-                )}
-                <span>{activeEntry.versionLabel}</span>
-              </span>
-            )}
-
-            <span
-              title={`${statusMeta.label} — ${statusMeta.hint}`}
-              className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium ${statusMeta.badge}`}
-            >
-              {statusMeta.shortLabel}
+          {(ratings.current !== null || ratings.potential !== null) && (
+            <span className="shrink-0 font-mono text-[10.5px] tabular-nums text-slate-500 dark:text-zinc-400">
+              {ratings.current ?? '—'}
+              {ratings.potential !== null && (
+                <span className="text-[#8C271E] dark:text-[#F08B82]">↗{ratings.potential}</span>
+              )}
             </span>
+          )}
 
-            {isOffline && (
-              <span
-                title="Disponible hors-ligne sur cet appareil"
-                className="shrink-0 inline-flex items-center gap-0.5 rounded-full bg-emerald-500/14 text-emerald-700 dark:text-emerald-300 px-1.5 py-0.5 text-[9.5px] font-semibold"
-              >
-                <Check size={9} strokeWidth={2.8} />
-              </span>
-            )}
-
-            {(ratings.current !== null || ratings.potential !== null) && (
-              <span
-                title={`Note : ${ratings.current ?? '—'}/10 · Potentiel : ${ratings.potential ?? '—'}/10`}
-                className="shrink-0 inline-flex items-center gap-1 rounded-full bg-slate-100 dark:bg-zinc-800/90 px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-slate-600 dark:text-zinc-300"
-              >
-                {ratings.current !== null && <span>{ratings.current}</span>}
-                {ratings.current !== null && ratings.potential !== null && (
-                  <span className="opacity-35">·</span>
-                )}
-                {ratings.potential !== null && (
-                  <span className="text-[#8C271E] dark:text-[#E56B5F]">↗{ratings.potential}</span>
-                )}
-              </span>
-            )}
-
-            {group.prodTrack && group.prodTrack.id !== track.id && onPlayProd && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onPlayProd(group.prodTrack!);
-                }}
-                title="Lancer la prod sélectionnée"
-                className={`shrink-0 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold transition cursor-pointer ${
-                  isPlayingProd
-                    ? 'bg-emerald-600 text-white shadow-xs'
-                    : 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/22'
-                }`}
-              >
-                {isPlayingProd ? (
-                  <Pause size={9} fill="currentColor" />
-                ) : (
-                  <Music2 size={9} />
-                )}
-                <span>Prod</span>
-              </button>
-            )}
-
-            {track.durationSec ? (
-              <span className="shrink-0 font-mono text-[10px] text-slate-400">
-                {fmtDuration(track.durationSec)}
-              </span>
-            ) : null}
-          </div>
+          {todoTotal > 0 && (
+            <span className="shrink-0 inline-flex items-center gap-0.5 font-mono text-[10px] text-slate-400">
+              <ListChecks size={10} />
+              {todoDone}/{todoTotal}
+            </span>
+          )}
         </div>
       </div>
 
-      {/* Optional Description Preview */}
-      {description && !compact && (
-        <p className="text-[11px] text-slate-500 dark:text-zinc-400 line-clamp-2 leading-relaxed">
-          {description}
-        </p>
-      )}
-
-      {/* Footer: Year / Date + TODO chip + Details link */}
-      <div
-        className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-zinc-800/70"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span className="font-mono text-[10px] text-slate-400 truncate">
-            {fmtShortDate(track.modifiedAt || track.addedAt) || 'Drive'}
-            {!activeEntry.isLatest && group.hasMultipleVersions ? ' · ancienne ver.' : ''}
-          </span>
-        </div>
+      {/* Right Actions: Optional Prod Pill + Star + More */}
+      <div className="flex items-center gap-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+        {group.prodTrack && group.prodTrack.id !== track.id && onPlayProd && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onPlayProd(group.prodTrack!);
+            }}
+            title="Écouter la prod"
+            className={`mr-1 inline-flex items-center gap-1 rounded-full px-2 py-1 text-[10px] font-semibold transition cursor-pointer ${
+              isPlayingProd
+                ? 'bg-emerald-600 text-white'
+                : 'bg-[var(--surface-muted)] text-slate-600 dark:text-zinc-300 hover:bg-emerald-500/15 hover:text-emerald-700 dark:hover:text-emerald-300'
+            }`}
+          >
+            {isPlayingProd ? <Pause size={9} fill="currentColor" /> : <Music2 size={9} />}
+            <span>Prod</span>
+          </button>
+        )}
 
         <button
           type="button"
-          onClick={() => onOpenDetails(group, track.id)}
-          className="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-medium text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-100/80 dark:hover:bg-zinc-800/70 transition cursor-pointer"
+          onClick={() => onToggleFavorite(group)}
+          aria-label={group.isFavorite ? 'Retirer des favoris' : 'Ajouter aux favoris'}
+          className={`h-8 w-8 rounded-full flex items-center justify-center transition cursor-pointer ${
+            group.isFavorite
+              ? 'text-amber-400'
+              : 'text-slate-300 dark:text-zinc-600 sm:opacity-0 sm:group-hover:opacity-100 hover:text-amber-400'
+          }`}
         >
-          <ListChecks size={12} />
-          {todoTotal > 0 ? (
-            <span className="font-mono">
-              {todoDone}/{todoTotal}
-            </span>
-          ) : (
-            <span>TODO & Notes</span>
-          )}
+          <Star size={14} fill={group.isFavorite ? 'currentColor' : 'none'} />
+        </button>
+
+        <button
+          type="button"
+          onClick={(e) => onOpenContextMenu(e, group, track.id, null)}
+          aria-label="Options du morceau"
+          className="h-8 w-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-black/[0.04] dark:hover:bg-white/[0.06] transition cursor-pointer"
+        >
+          <MoreHorizontal size={15} />
         </button>
       </div>
     </div>

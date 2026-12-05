@@ -16,8 +16,6 @@ import type {
   GradeEntry,
   HomeworkItem,
   LastSessionState,
-  LivePlaybackCommand,
-  LivePlaybackState,
   LyricsDoc,
   LyricsFolder,
   MealEntry,
@@ -70,8 +68,6 @@ import {
   getEnvFirebaseConfig,
   listenAuthState,
   pushAvatarDelta,
-  pushLiveCommandDelta,
-  pushLivePlaybackDelta,
   pushStateToCloud,
   requestGoogleDriveWriteAccessToken,
   signInWithEmail,
@@ -399,10 +395,6 @@ interface AppContextValue {
   updatePreferences: (patch: Partial<UserPreferences>) => void;
   updateUserAvatar: (avatarUrl: string | null, avatarColor?: string) => Promise<void>;
   updateLastSession: (patch: Partial<Omit<LastSessionState, 'savedAt'>>) => void;
-  livePlayback: LivePlaybackState | null;
-  liveCommand: LivePlaybackCommand | null;
-  publishLivePlayback: (live: LivePlaybackState | null) => Promise<void>;
-  publishLiveCommand: (cmd: LivePlaybackCommand | null) => Promise<void>;
   toggleTheme: () => void;
   resetToDemo: () => void;
   clearAllData: () => void;
@@ -560,72 +552,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [workoutModalOpen, setWorkoutModalOpen] = useState(false);
   const [autoSyncingDrive, setAutoSyncingDrive] = useState(false);
   const [serviceAccountEmail, setServiceAccountEmail] = useState<string | null>(null);
-  const [livePlayback, setLivePlayback] = useState<LivePlaybackState | null>(null);
-  const [liveCommand, setLiveCommand] = useState<LivePlaybackCommand | null>(null);
-  const lastLiveSigRef = useRef<string>('');
-  const lastCmdIdRef = useRef<string>('');
-  const connectChannelRef = useRef<BroadcastChannel | null>(null);
-  const isLocalActiveConnectRef = useRef<boolean>(false);
-
-  const buildLiveSig = (rLive: LivePlaybackState | null) =>
-    rLive
-      ? `${rLive.activeDeviceId}:${rLive.claimSeq ?? 0}:${rLive.updatedAt}:${rLive.trackId}:${rLive.isPlaying}:${Math.round(rLive.positionSec)}:${rLive.repeatMode || ''}:${String(rLive.shuffle)}:${rLive.ackCommandId || ''}`
-      : 'null';
-
-  // Instant (<1ms) same-browser multi-tab Connect bridge via BroadcastChannel
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') return;
-    const ch = new BroadcastChannel('rowav_connect_v1');
-    connectChannelRef.current = ch;
-    ch.onmessage = (ev: MessageEvent) => {
-      const msg = ev.data as
-        | { kind: 'livePlayback'; payload: LivePlaybackState | null }
-        | { kind: 'liveCommand'; payload: LivePlaybackCommand | null }
-        | { kind: 'hello' }
-        | null;
-      if (!msg || typeof msg !== 'object') return;
-      if (msg.kind === 'hello') {
-        // A newly opened tab is asking if any tab in this browser is currently active!
-        if (isLocalActiveConnectRef.current) {
-          const activeLive = latestStateRef.current.preferences?.lastSession?.livePlayback ?? null;
-          if (activeLive) {
-            try {
-              ch.postMessage({ kind: 'livePlayback', payload: activeLive });
-            } catch {
-              // ignore
-            }
-          }
-        }
-        return;
-      }
-      if (msg.kind === 'livePlayback') {
-        const rLive = msg.payload ?? null;
-        isLocalActiveConnectRef.current = false;
-        const sig = buildLiveSig(rLive);
-        if (sig !== lastLiveSigRef.current) {
-          lastLiveSigRef.current = sig;
-          setLivePlayback(rLive);
-        }
-      } else if (msg.kind === 'liveCommand') {
-        const rCmd = msg.payload ?? null;
-        const cid = rCmd?.id || '';
-        if (cid && cid !== lastCmdIdRef.current) {
-          lastCmdIdRef.current = cid;
-          setLiveCommand(rCmd);
-        }
-      }
-    };
-    // Ask already-open tabs in this browser for any active playback right away (<2ms sync!)
-    try {
-      ch.postMessage({ kind: 'hello' });
-    } catch {
-      // ignore
-    }
-    return () => {
-      ch.close();
-      if (connectChannelRef.current === ch) connectChannelRef.current = null;
-    };
-  }, []);
 
   const lastDriveAutoSyncAtRef = useRef<number>(0);
   const driveSyncInFlightRef = useRef<boolean>(false);
@@ -752,17 +678,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               : {}),
           };
           setState(merged);
-          const initLive = remote.preferences?.lastSession?.livePlayback ?? null;
-          const initCmd = remote.preferences?.lastSession?.liveCommand ?? null;
-          // Only adopt Firestore's initial livePlayback if a same-browser tab didn't already give us a fresher one via BroadcastChannel!
-          if (!lastLiveSigRef.current) {
-            lastLiveSigRef.current = buildLiveSig(initLive);
-            setLivePlayback(initLive);
-          }
-          if (!lastCmdIdRef.current) {
-            lastCmdIdRef.current = initCmd?.id || '';
-            setLiveCommand(initCmd);
-          }
           setLastCloudSyncAt(Date.now());
           setCloudError(null);
         } else {
@@ -800,23 +715,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             resolvedFbConfig,
             cloudUser.uid,
             (remote, meta) => {
-              // 1. ALWAYS propagate Connect livePlayback & liveCommand immediately from server snapshots
-              const rLive = remote.preferences?.lastSession?.livePlayback ?? null;
-              const rCmd = remote.preferences?.lastSession?.liveCommand ?? null;
-              if (!meta.fromCache) {
-                const nextLiveSig = buildLiveSig(rLive);
-                if (nextLiveSig !== lastLiveSigRef.current) {
-                  lastLiveSigRef.current = nextLiveSig;
-                  setLivePlayback(rLive);
-                }
-                const nextCmdId = rCmd?.id || '';
-                if (nextCmdId && nextCmdId !== lastCmdIdRef.current) {
-                  lastCmdIdRef.current = nextCmdId;
-                  setLiveCommand(rCmd);
-                }
-              }
-
-              // 2. Merge ONLY real studio data updates (Connect deltas do NOT change `updatedAt`, so they never re-render the app!)
+              // Merge real studio data updates
               const remoteTs = remote.updatedAt || 0;
               const localTs = latestStateRef.current.updatedAt || 0;
               if (remoteTs === lastPushedUpdatedAtRef.current || remoteTs === localTs) return;
@@ -4712,78 +4611,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  const publishLivePlayback = useCallback(
-    async (live: LivePlaybackState | null) => {
-      const cur = latestStateRef.current;
-      const prevSession: LastSessionState = cur.preferences.lastSession || {
-        activeTab: 'music',
-        savedAt: Date.now(),
-      };
-      latestStateRef.current = {
-        ...cur,
-        preferences: {
-          ...cur.preferences,
-          lastSession: {
-            ...prevSession,
-            livePlayback: live,
-          },
-        },
-      };
-      lastLiveSigRef.current = buildLiveSig(live);
-      isLocalActiveConnectRef.current = Boolean(live);
-      setLivePlayback(live);
-      // 1. Instant (<1ms) broadcast to all other tabs in this browser!
-      try {
-        connectChannelRef.current?.postMessage({ kind: 'livePlayback', payload: live });
-      } catch {
-        // ignore channel closed
-      }
-      // 2. Cloud delta to Firestore for cross-device control (PC <-> iPhone)
-      if (!cloudUser) return;
-      try {
-        await pushLivePlaybackDelta(resolvedFbConfig, cloudUser.uid, live);
-      } catch (err) {
-        console.warn('[Rowav Connect] publishLivePlayback error:', err);
-      }
-    },
-    [cloudUser, resolvedFbConfig]
-  );
-
-  const publishLiveCommand = useCallback(
-    async (cmd: LivePlaybackCommand | null) => {
-      const cur = latestStateRef.current;
-      const prevSession: LastSessionState = cur.preferences.lastSession || {
-        activeTab: 'music',
-        savedAt: Date.now(),
-      };
-      latestStateRef.current = {
-        ...cur,
-        preferences: {
-          ...cur.preferences,
-          lastSession: {
-            ...prevSession,
-            liveCommand: cmd,
-          },
-        },
-      };
-      lastCmdIdRef.current = cmd?.id || '';
-      // 1. Instant (<1ms) command delivery to any other tab in this browser!
-      try {
-        connectChannelRef.current?.postMessage({ kind: 'liveCommand', payload: cmd });
-      } catch {
-        // ignore channel closed
-      }
-      // 2. Cloud delta to Firestore for cross-device control (PC <-> iPhone)
-      if (!cloudUser) return;
-      try {
-        await pushLiveCommandDelta(resolvedFbConfig, cloudUser.uid, cmd);
-      } catch (err) {
-        console.warn('[Rowav Connect] publishLiveCommand error:', err);
-      }
-    },
-    [cloudUser, resolvedFbConfig]
-  );
-
   const toggleTheme = useCallback(() => {
     ignoreNextPushRef.current = true;
     setState((prev) => {
@@ -5028,10 +4855,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updatePreferences,
         updateUserAvatar,
         updateLastSession,
-        livePlayback,
-        liveCommand,
-        publishLivePlayback,
-        publishLiveCommand,
         toggleTheme,
         resetToDemo,
         clearAllData,

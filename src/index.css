@@ -9,26 +9,26 @@
 
 :root {
   color-scheme: light;
-  --bg: #f8f5f4;
+  --bg: #f6f5f4;
   --surface: #ffffff;
-  --surface-muted: #f2ecea;
-  --border: rgba(140, 39, 30, 0.11);
-  --border-strong: rgba(140, 39, 30, 0.22);
-  --text: #161111;
-  --text-muted: #6e6260;
+  --surface-muted: #efeeec;
+  --border: rgba(24, 20, 19, 0.08);
+  --border-strong: rgba(24, 20, 19, 0.16);
+  --text: #141212;
+  --text-muted: #6e6967;
   --kora-signal: #8C271E;
-  --kora-signal-soft: rgba(140, 39, 30, 0.12);
+  --kora-signal-soft: rgba(140, 39, 30, 0.10);
 }
 
 .dark {
   color-scheme: dark;
-  --bg: #0b0909;
-  --surface: #141010;
-  --surface-muted: #1c1616;
-  --border: rgba(140, 39, 30, 0.22);
-  --border-strong: rgba(168, 50, 39, 0.36);
-  --text: #f7f3f2;
-  --text-muted: #9e8f8d;
+  --bg: #0a0909;
+  --surface: #131212;
+  --surface-muted: #1b1919;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --text: #f5f4f3;
+  --text-muted: #989290;
   --kora-signal: #8C271E;
   --kora-signal-soft: rgba(140, 39, 30, 0.20);
 }
@@ -46,17 +46,11 @@ body {
   margin: 0;
   padding: 0;
   background-color: var(--bg);
-  background-image:
-    radial-gradient(
-      ellipse 95% 420px at 50% -110px,
-      rgba(140, 39, 30, 0.22),
-      transparent 72%
-    ),
-    radial-gradient(
-      circle 520px at 100% 100%,
-      rgba(140, 39, 30, 0.08),
-      transparent 70%
-    );
+  background-image: radial-gradient(
+    ellipse 80% 300px at 50% -140px,
+    rgba(140, 39, 30, 0.07),
+    transparent 72%
+  );
   background-attachment: fixed;
   color: var(--text);
   font-family: var(--font-sans);
@@ -68,21 +62,15 @@ body {
 }
 
 .dark body {
-  background-image:
-    radial-gradient(
-      ellipse 95% 480px at 50% -120px,
-      rgba(140, 39, 30, 0.38),
-      transparent 74%
-    ),
-    radial-gradient(
-      circle 540px at 100% 100%,
-      rgba(140, 39, 30, 0.16),
-      transparent 70%
-    );
+  background-image: radial-gradient(
+    ellipse 80% 340px at 50% -150px,
+    rgba(140, 39, 30, 0.16),
+    transparent 74%
+  );
 }
 
 ::selection {
-  background-color: rgba(140, 39, 30, 0.24);
+  background-color: rgba(140, 39, 30, 0.22);
   color: inherit;
 }
 
@@ -104,18 +92,18 @@ header {
   font-variant-numeric: tabular-nums;
 }
 
-/* Rowav Studio Card — Warm crimson hairline & depth */
+/* Unified Minimalist Surface Card */
 .tempo-card {
   background-color: var(--surface);
   border: 1px solid var(--border);
-  box-shadow: 0 1px 2px rgba(140, 39, 30, 0.03), 0 8px 24px -10px rgba(140, 39, 30, 0.06);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.025);
 }
 
 .dark .tempo-card {
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.45), 0 12px 32px -12px rgba(140, 39, 30, 0.14);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
 }
 
-/* Subtle custom scrollbars tinted with #8C271E */
+/* Subtle custom scrollbars */
 ::-webkit-scrollbar {
   width: 5px;
   height: 5px;
@@ -126,12 +114,12 @@ header {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(140, 39, 30, 0.28);
+  background: rgba(120, 113, 108, 0.25);
   border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(140, 39, 30, 0.55);
+  background: rgba(140, 39, 30, 0.45);
 }
 
 /* Safe area for mobile bottom bar */
@@ -152,9 +140,9 @@ header {
 .rowav-skeleton {
   background: linear-gradient(
     90deg,
-    rgba(140, 39, 30, 0.05) 20%,
-    rgba(140, 39, 30, 0.13) 50%,
-    rgba(140, 39, 30, 0.05) 80%
+    rgba(0, 0, 0, 0.04) 20%,
+    rgba(0, 0, 0, 0.08) 50%,
+    rgba(0, 0, 0, 0.04) 80%
   );
   background-size: 200% 100%;
   animation: rowavShimmer 1.45s cubic-bezier(0.4, 0, 0.2, 1) infinite;
@@ -164,7 +152,7 @@ header {
   background: linear-gradient(
     90deg,
     rgba(255, 255, 255, 0.04) 20%,
-    rgba(140, 39, 30, 0.22) 50%,
+    rgba(255, 255, 255, 0.09) 50%,
     rgba(255, 255, 255, 0.04) 80%
   );
   background-size: 200% 100%;

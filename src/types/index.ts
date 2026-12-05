@@ -479,48 +479,6 @@ export interface ActiveFocusSession {
   linkedTrackId?: string;
 }
 
-export interface LivePlaybackCommand {
-  id: string;
-  fromDeviceId: string;
-  targetDeviceId: string;
-  type:
-    | 'play'
-    | 'pause'
-    | 'toggle'
-    | 'seek'
-    | 'next'
-    | 'prev'
-    | 'playTrack'
-    | 'stop'
-    | 'setRepeat'
-    | 'setShuffle'
-    | 'setQueue';
-  timeSec?: number;
-  trackId?: string;
-  queueIds?: string[];
-  repeatMode?: 'off' | 'all' | 'one';
-  shuffle?: boolean;
-  issuedAt: number;
-}
-
-export interface LivePlaybackState {
-  activeDeviceId: string;
-  activeDeviceName: string;
-  activeDeviceType: 'mobile' | 'tablet' | 'desktop' | 'tv';
-  claimSeq?: number; // Monotonic ownership counter (immune to PC/iPhone clock skew!)
-  trackId: string;
-  queueIds: string[];
-  isPlaying: boolean;
-  positionSec: number;
-  durationSec: number;
-  positionUpdatedAt: number;
-  repeatMode?: 'off' | 'all' | 'one';
-  shuffle?: boolean;
-  ackCommandId?: string; // ID of the last remote LivePlaybackCommand processed by active device
-  command?: LivePlaybackCommand; // Legacy compatibility
-  updatedAt: number;
-}
-
 export interface DriveSource {
   id: string;
   folderId: string; // Google Drive folder ID, or 'root' for all shared folders
@@ -686,8 +644,6 @@ export interface LastSessionState {
   audioTimeSec?: number;
   audioExpanded?: boolean;
   scrollY?: number;
-  livePlayback?: LivePlaybackState | null;
-  liveCommand?: LivePlaybackCommand | null;
   driveSources?: DriveSource[];
   playlists?: MusicPlaylist[];
   likedSocialTracks?: SocialTrackItem[];

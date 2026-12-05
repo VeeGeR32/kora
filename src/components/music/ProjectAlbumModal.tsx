@@ -520,7 +520,7 @@ export function ProjectAlbumModal({
           // ignore
         }
         activateRowDrag(trackId, holdDragRef.current.startY);
-      }, 220);
+      }, 380);
       holdDragRef.current.timerId = timerId;
     }
   };

@@ -696,7 +696,15 @@ export async function downloadGoogleDriveAudioBlob(
     if (!res.ok) {
       throw new Error(`Impossible de télécharger le fichier Drive (HTTP ${res.status})`);
     }
-    return await res.blob();
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (contentType.includes('text/html') || contentType.includes('application/json')) {
+      throw new Error('Réponse Drive invalide — vérifie le partage du fichier.');
+    }
+    const blob = await res.blob();
+    if (!blob || blob.size < 256) {
+      throw new Error('Fichier audio vide ou corrompu sur Google Drive.');
+    }
+    return blob;
   } catch (err) {
     if ((err as Error)?.name === 'AbortError') {
       if (!timedOut) throw err; // Cancelled intentionally because user switched tracks

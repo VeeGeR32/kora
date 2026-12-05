@@ -6,7 +6,6 @@ import {
   ListMusic,
   Loader2,
   Maximize2,
-  Monitor,
   Pause,
   Play,
   Repeat,
@@ -14,10 +13,8 @@ import {
   Shuffle,
   SkipBack,
   SkipForward,
-  Smartphone,
   Sparkles,
   Star,
-  Tablet,
   Tv,
   Volume2,
   VolumeX,
@@ -74,10 +71,6 @@ export function TvNowPlayingStage({
     toggleMute,
     cycleRepeatMode,
     toggleShuffle,
-    localDevice,
-    remoteDevice,
-    isRemotePlayback,
-    transferToThisDevice,
   } = useAudioPlayer();
 
   const [sideTab, setSideTab] = useState<'lyrics' | 'queue' | 'versions'>('lyrics');
@@ -253,8 +246,7 @@ export function TvNowPlayingStage({
         <div className="space-y-2 max-w-lg">
           <h2 className="text-3xl font-bold text-white">Prêt pour l’écoute sur TV</h2>
           <p className="text-lg text-zinc-400">
-            Lance un morceau depuis l’Accueil, tes Projets, ou prends le contrôle depuis ton
-            téléphone avec Rowav Connect.
+            Lance un morceau depuis l’Accueil ou tes Projets pour démarrer l’écoute.
           </p>
         </div>
       </div>
@@ -419,33 +411,11 @@ export function TvNowPlayingStage({
           </div>
 
           <div className="min-w-0 flex-1 space-y-3 text-center sm:text-left">
-            {/* Rowav Connect badge */}
             <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-              {isRemotePlayback && remoteDevice ? (
-                <button
-                  type="button"
-                  data-tv-focusable="true"
-                  data-tv-scale="pill"
-                  onClick={() => void transferToThisDevice()}
-                  className="inline-flex items-center gap-2 rounded-full bg-emerald-500/20 border border-emerald-400/40 px-3.5 py-1.5 text-xs font-bold text-emerald-200 cursor-pointer"
-                >
-                  {remoteDevice.type === 'mobile' ? (
-                    <Smartphone size={14} />
-                  ) : remoteDevice.type === 'tablet' ? (
-                    <Tablet size={14} />
-                  ) : remoteDevice.type === 'tv' ? (
-                    <Tv size={14} />
-                  ) : (
-                    <Monitor size={14} />
-                  )}
-                  <span>Sur {remoteDevice.name} · Jouer sur cette TV</span>
-                </button>
-              ) : (
-                <span className="inline-flex items-center gap-2 rounded-full bg-white/[0.08] border border-white/12 px-3.5 py-1 text-xs font-semibold text-zinc-200">
-                  <Tv size={13} className="text-[#F5A8A0]" />
-                  <span>{localDevice.name}</span>
-                </span>
-              )}
+              <span className="inline-flex items-center gap-2 rounded-full bg-white/[0.08] border border-white/12 px-3.5 py-1 text-xs font-semibold text-zinc-200">
+                <Tv size={13} className="text-[#F5A8A0]" />
+                <span>Rodwav TV</span>
+              </span>
 
               {linkedProject && (
                 <button

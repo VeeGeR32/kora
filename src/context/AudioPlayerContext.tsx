@@ -1,16 +1,17 @@
 ﻿import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import type { LivePlaybackCommand, LivePlaybackState, MusicTrack } from '../types';
+import type { MusicTrack } from '../types';
 import {
   deleteMediaBlob,
   formatBytes,
   getMediaBlob,
   getMediaObjectUrl,
   getOfflineTrackKey,
+  invalidateMediaObjectUrl,
   listOfflineMediaMeta,
+  revokeMediaObjectUrlByUrl,
   saveMediaBlob,
 } from '../lib/mediaDb';
 import { downloadGoogleDriveAudioBlob, ensureGoogleDriveToken } from '../lib/googleDrive';
-import { getLocalDeviceInfo, type LocalDeviceInfo } from '../lib/deviceIdentity';
 import { groupMusicTracks } from '../lib/musicVersioning';
 import { ensureSquareMediaArtwork } from '../lib/trackCover';
 import {
@@ -19,6 +20,11 @@ import {
   type TrackAudioAnalysis,
 } from '../lib/audioAnalyzer';
 import { useApp } from './AppContext';
+
+// Minimal 44-byte silent WAV data URI used once to unlock iOS/mobile Safari <audio> synchronously
+// inside a tap handler before an async IndexedDB / Google Drive fetch completes.
+const SILENT_WAV_DATA_URI =
+  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
 
 function shuffleTracksFisherYates(
   tracks: MusicTrack[],
@@ -45,7 +51,7 @@ function getTrackCacheKey(track: MusicTrack): string {
   return track.mediaId || (track.googleDriveFileId ? `drive_${track.googleDriveFileId}` : track.id);
 }
 
-const MAX_RAM_AUDIO_CACHE = 24;
+const MAX_RAM_AUDIO_CACHE = 32;
 
 export type RepeatMode = 'off' | 'all' | 'one';
 
@@ -102,11 +108,6 @@ interface AudioPlayerContextValue {
   pendingOpenProfileUid: string | null;
   requestOpenProfile: (uid?: string) => void;
   clearPendingOpenProfile: () => void;
-  // Rowav Connect (Spotify Connect-style cross-device live playback & remote control)
-  localDevice: LocalDeviceInfo;
-  remoteDevice: { id: string; name: string; type: 'mobile' | 'tablet' | 'desktop' | 'tv' } | null;
-  isRemotePlayback: boolean;
-  transferToThisDevice: () => Promise<void>;
   // Automatic BPM, Key & 4-bar audio analysis
   analyzeTrackAudio: (
     track: MusicTrack,
@@ -123,36 +124,40 @@ interface AudioPlayerContextValue {
 const AudioPlayerContext = createContext<AudioPlayerContextValue | null>(null);
 
 export function AudioPlayerProvider({ children }: { children: React.ReactNode }) {
-  const {
-    state,
-    updateMusicTrack,
-    updateLastSession,
-    livePlayback,
-    liveCommand,
-    publishLivePlayback,
-    publishLiveCommand,
-    notify,
-  } = useApp();
-  const localDevice = useMemo(() => getLocalDeviceInfo(), []);
+  const { state, updateMusicTrack, updateLastSession, notify } = useApp();
+
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const pendingResumeSecRef = useRef<number | null>(null);
+  const audioUnlockedRef = useRef<boolean>(false);
+  const isPrimingAudioRef = useRef<boolean>(false);
+
   const [currentTrack, setCurrentTrack] = useState<MusicTrack | null>(null);
   const [queue, setQueue] = useState<MusicTrack[]>([]);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isLoadingTrack, setIsLoadingTrack] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
+
+  // IMPORTANT: localStorage.getItem(...) returns `null` when unset, and `Number(null)` is `0`!
+  // Guard strictly against null/empty/0 so desktop Chrome NEVER boots silently muted at volume=0.
   const [volume, setVolumeState] = useState<number>(() => {
     if (typeof window === 'undefined') return 1;
     try {
-      const saved = Number(window.localStorage.getItem('rowav_audio_volume_v1'));
-      if (Number.isFinite(saved) && saved >= 0 && saved <= 1) return saved;
+      const raw = window.localStorage.getItem('rowav_audio_volume_v1');
+      if (raw !== null && raw.trim() !== '') {
+        const saved = Number(raw);
+        if (Number.isFinite(saved) && saved > 0 && saved <= 1) return saved;
+      }
     } catch {
       // ignore
     }
     return 1;
   });
   const [muted, setMutedState] = useState(false);
+  const volumeRef = useRef(volume);
+  const mutedRef = useRef(muted);
+  volumeRef.current = volume;
+  mutedRef.current = muted;
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -165,7 +170,16 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
   const setVolume = useCallback((next: number) => {
     const clamped = Math.max(0, Math.min(1, Number.isFinite(next) ? next : 1));
     setVolumeState(clamped);
-    if (clamped > 0) setMutedState(false);
+    volumeRef.current = clamped;
+    if (clamped > 0) {
+      setMutedState(false);
+      mutedRef.current = false;
+    }
+    const audio = audioRef.current;
+    if (audio) {
+      audio.volume = clamped;
+      if (clamped > 0) audio.muted = false;
+    }
     try {
       window.localStorage.setItem('rowav_audio_volume_v1', String(clamped));
     } catch {
@@ -174,8 +188,14 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
   }, []);
 
   const toggleMute = useCallback(() => {
-    setMutedState((m) => !m);
+    setMutedState((m) => {
+      const next = !m;
+      mutedRef.current = next;
+      if (audioRef.current) audioRef.current.muted = next;
+      return next;
+    });
   }, []);
+
   const [repeatMode, setRepeatModeState] = useState<RepeatMode>('off');
   const [shuffle, setShuffle] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -184,7 +204,6 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
   const [pendingOpenLyricsDocId, setPendingOpenLyricsDocId] = useState<string | null>(null);
   const [pendingOpenProjectId, setPendingOpenProjectId] = useState<string | null>(null);
   const [pendingOpenProfileUid, setPendingOpenProfileUid] = useState<string | null>(null);
-  const [remoteSession, setRemoteSession] = useState<LivePlaybackState | null>(null);
   const [abLoop, setAbLoop] = useState<{ start: number | null; end: number | null }>({
     start: null,
     end: null,
@@ -202,7 +221,7 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     };
   }, []);
 
-  // Deduplicated song catalog (1 entry per song group = latest version) so auto-play / shuffle NEVER replays v1/v2/v3 back-to-back!
+  // Deduplicated song catalog (1 entry per song group = latest version)
   const { dedupedLibraryTracks, groupKeyByTrackId } = useMemo(() => {
     const groups = groupMusicTracks(state.musicTracks);
     const keyMap = new Map<string, string>();
@@ -227,19 +246,6 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     return groupKeyMapRef.current.get(track.id) || track.id;
   }, []);
 
-  // Connect synchronization refs (monotonic claimSeq -> 100% immune to PC/iPhone clock skew!)
-  const remoteSessionRef = useRef<LivePlaybackState | null>(null);
-  const claimSeqRef = useRef<number>(0);
-  const handledCommandIdsRef = useRef<Set<string>>(new Set());
-  const suppressLocalPublishRef = useRef<boolean>(false);
-  const pendingRemoteCmdRef = useRef<{
-    id: string;
-    type: LivePlaybackCommand['type'];
-    sentAt: number;
-  } | null>(null);
-  const pendingAckCommandIdRef = useRef<string | undefined>(undefined);
-  const lastAcceptedRemoteAtRef = useRef<number>(0);
-
   // Rolling history of recently played song groupKeys (prevents random repeats!)
   const recentGroupKeysRef = useRef<string[]>([]);
   const recordPlayedGroup = useCallback(
@@ -251,7 +257,6 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     [getGroupKey]
   );
 
-  // Pre-selected fallback next track when on the last song of a queue (so we can prefetch it into RAM for iOS background!)
   const preselectedNextTrackRef = useRef<MusicTrack | null>(null);
 
   const registerFullscreenOverlay = useCallback(() => {
@@ -262,8 +267,6 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
   }, []);
   const hasFullscreenOverlay = overlayCount > 0;
 
-  // Lock background page scroll cleanly WITHOUT `position: fixed` or `window.scrollTo`
-  // (changing body position/top caused the background tab to visibly jump/shift when minimizing the player!)
   useEffect(() => {
     const locked = hasFullscreenOverlay || expanded;
     if (!locked) return;
@@ -287,30 +290,14 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     };
   }, [hasFullscreenOverlay, expanded]);
 
-  const requestOpenTrackPage = useCallback((trackId: string) => {
-    setPendingOpenTrackId(trackId);
-  }, []);
-  const clearPendingOpenTrackPage = useCallback(() => {
-    setPendingOpenTrackId(null);
-  }, []);
-  const requestOpenLyricsDoc = useCallback((docId: string) => {
-    setPendingOpenLyricsDocId(docId);
-  }, []);
-  const clearPendingOpenLyricsDoc = useCallback(() => {
-    setPendingOpenLyricsDocId(null);
-  }, []);
-  const requestOpenProjectPage = useCallback((projectId: string) => {
-    setPendingOpenProjectId(projectId);
-  }, []);
-  const clearPendingOpenProjectPage = useCallback(() => {
-    setPendingOpenProjectId(null);
-  }, []);
-  const requestOpenProfile = useCallback((uid?: string) => {
-    setPendingOpenProfileUid(uid || 'me');
-  }, []);
-  const clearPendingOpenProfile = useCallback(() => {
-    setPendingOpenProfileUid(null);
-  }, []);
+  const requestOpenTrackPage = useCallback((trackId: string) => setPendingOpenTrackId(trackId), []);
+  const clearPendingOpenTrackPage = useCallback(() => setPendingOpenTrackId(null), []);
+  const requestOpenLyricsDoc = useCallback((docId: string) => setPendingOpenLyricsDocId(docId), []);
+  const clearPendingOpenLyricsDoc = useCallback(() => setPendingOpenLyricsDocId(null), []);
+  const requestOpenProjectPage = useCallback((projectId: string) => setPendingOpenProjectId(projectId), []);
+  const clearPendingOpenProjectPage = useCallback(() => setPendingOpenProjectId(null), []);
+  const requestOpenProfile = useCallback((uid?: string) => setPendingOpenProfileUid(uid || 'me'), []);
+  const clearPendingOpenProfile = useCallback(() => setPendingOpenProfileUid(null), []);
 
   const repeatModeRef = useRef<RepeatMode>(repeatMode);
   const shuffleRef = useRef(shuffle);
@@ -327,11 +314,11 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
   const togglePlayRef = useRef<() => void>(() => {});
   const pauseRef = useRef<() => void>(() => {});
   const seekRef = useRef<(sec: number) => void>(() => {});
-  // Instant in-memory ObjectURL LRU cache + deduplicated in-flight downloads + active fetch abort
+
+  // In-memory ObjectURL LRU cache + deduplicated in-flight downloads
   const memoryUrlCacheRef = useRef<Map<string, string>>(new Map());
   const inFlightDownloadsRef = useRef<Map<string, Promise<string | null>>>(new Map());
   const inFlightAnalysisRef = useRef<Map<string, Promise<TrackAudioAnalysis | null>>>(new Map());
-  const activeFetchAbortRef = useRef<AbortController | null>(null);
   const driveTokenWarmedRef = useRef(false);
 
   useEffect(() => {
@@ -350,7 +337,6 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     queueRef.current = queue;
   }, [queue]);
 
-  // Keep queue in sync with deduplicated library tracks if no custom project queue is active
   const effectiveQueue = queue.length > 0 ? queue : dedupedLibraryTracks;
   const currentIdx = currentTrack
     ? effectiveQueue.findIndex((t) => t.id === currentTrack.id)
@@ -368,7 +354,7 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     void ensureGoogleDriveToken(state.preferences.firebaseConfig).catch(() => {});
   }, [state.musicTracks, state.preferences.firebaseConfig]);
 
-  // Helper to insert into RAM LRU cache without leaking Blob URLs on iOS Safari
+  // Helper to insert into RAM LRU cache while keeping mediaDb's objectUrlCache 100% in sync!
   const putInMemoryUrlCache = useCallback((cacheKey: string, url: string) => {
     const cache = memoryUrlCacheRef.current;
     if (cache.has(cacheKey)) {
@@ -391,72 +377,103 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
       if (preselectedNextTrackRef.current) {
         protectedKeys.add(getTrackCacheKey(preselectedNextTrackRef.current));
       }
+      const activeAudioSrc = audioRef.current?.src || '';
 
       for (const [k, oldUrl] of cache.entries()) {
         if (cache.size <= MAX_RAM_AUDIO_CACHE) break;
         if (protectedKeys.has(k)) continue;
+        if (activeAudioSrc && oldUrl === activeAudioSrc) continue;
         cache.delete(k);
-        if (oldUrl.startsWith('blob:')) {
-          try {
-            URL.revokeObjectURL(oldUrl);
-          } catch {
-            // ignore
-          }
-        }
+        // Evict from BOTH RAM cache and mediaDb.objectUrlCache before revoking!
+        revokeMediaObjectUrlByUrl(oldUrl);
       }
     }
   }, []);
 
-  // Fast track URL resolver with RAM cache -> IndexedDB -> Drive (non-blocking IDB save!)
+  // Purge any broken/stale cached URLs & Drive blob for a track so a fresh retry succeeds cleanly
+  const purgeTrackAudioCache = useCallback(async (track: MusicTrack, deleteDriveIdb = false) => {
+    const cacheKey = getTrackCacheKey(track);
+    const oldMem = memoryUrlCacheRef.current.get(cacheKey);
+    if (oldMem) {
+      memoryUrlCacheRef.current.delete(cacheKey);
+      revokeMediaObjectUrlByUrl(oldMem);
+    }
+    invalidateMediaObjectUrl(getOfflineTrackKey(track.id));
+    if (track.mediaId) invalidateMediaObjectUrl(track.mediaId);
+    if (track.googleDriveFileId) {
+      const driveKey = `drive_${track.googleDriveFileId}`;
+      invalidateMediaObjectUrl(driveKey);
+      if (deleteDriveIdb) {
+        await deleteMediaBlob(driveKey);
+      }
+    }
+  }, []);
+
+  // Fast track URL resolver with RAM cache -> IndexedDB -> Drive (with 401 auto-refresh retry!)
   const resolveTrackAudioUrl = useCallback(
-    async (track: MusicTrack, signal?: AbortSignal): Promise<string | null> => {
+    async (track: MusicTrack, options?: { skipLocalCache?: boolean }): Promise<string | null> => {
       const cacheKey = getTrackCacheKey(track);
 
-      const memHit = memoryUrlCacheRef.current.get(cacheKey);
-      if (memHit) return memHit;
+      if (!options?.skipLocalCache) {
+        const memHit = memoryUrlCacheRef.current.get(cacheKey);
+        if (memHit) return memHit;
 
-      const offlineUrl = await getMediaObjectUrl(getOfflineTrackKey(track.id));
-      if (offlineUrl) {
-        putInMemoryUrlCache(cacheKey, offlineUrl);
-        return offlineUrl;
-      }
+        const offlineUrl = await getMediaObjectUrl(getOfflineTrackKey(track.id));
+        if (offlineUrl) {
+          putInMemoryUrlCache(cacheKey, offlineUrl);
+          return offlineUrl;
+        }
 
-      if (track.mediaId) {
-        const idbUrl = await getMediaObjectUrl(track.mediaId);
-        if (idbUrl) {
-          putInMemoryUrlCache(cacheKey, idbUrl);
-          return idbUrl;
+        if (track.mediaId) {
+          const idbUrl = await getMediaObjectUrl(track.mediaId);
+          if (idbUrl) {
+            putInMemoryUrlCache(cacheKey, idbUrl);
+            return idbUrl;
+          }
+        }
+        if (track.googleDriveFileId) {
+          const driveIdbUrl = await getMediaObjectUrl(`drive_${track.googleDriveFileId}`);
+          if (driveIdbUrl) {
+            putInMemoryUrlCache(cacheKey, driveIdbUrl);
+            return driveIdbUrl;
+          }
         }
       }
-      if (track.googleDriveFileId) {
-        const driveIdbUrl = await getMediaObjectUrl(`drive_${track.googleDriveFileId}`);
-        if (driveIdbUrl) {
-          putInMemoryUrlCache(cacheKey, driveIdbUrl);
-          return driveIdbUrl;
-        }
-      }
+
       if (track.cloudAudioUrl) {
         return track.cloudAudioUrl;
       }
+
       if (track.googleDriveFileId) {
-        // Reuse an in-flight download (e.g. from lookahead pre-fetch!) instead of downloading twice
         const existingPromise = inFlightDownloadsRef.current.get(cacheKey);
         if (existingPromise) {
           return existingPromise;
         }
 
+        const fileId = track.googleDriveFileId;
         const downloadPromise = (async (): Promise<string | null> => {
           try {
-            const token = await ensureGoogleDriveToken(state.preferences.firebaseConfig);
-            const blob = await downloadGoogleDriveAudioBlob(token, track.googleDriveFileId!, signal);
-            // Play IMMEDIATELY from RAM ObjectURL (0ms!) and persist to IndexedDB in background
+            let token = await ensureGoogleDriveToken(state.preferences.firebaseConfig);
+            let blob: Blob;
+            try {
+              blob = await downloadGoogleDriveAudioBlob(token, fileId);
+            } catch (firstErr) {
+              const msg = (firstErr as Error)?.message || '';
+              // Auto-refresh token once on 401 / expired session (very common after mobile sleep!)
+              if (/expir|401|reconnect/i.test(msg)) {
+                token = await ensureGoogleDriveToken(state.preferences.firebaseConfig, true);
+                blob = await downloadGoogleDriveAudioBlob(token, fileId);
+              } else {
+                throw firstErr;
+              }
+            }
+
             const instantUrl = URL.createObjectURL(blob);
             putInMemoryUrlCache(cacheKey, instantUrl);
-            void saveMediaBlob(cacheKey, blob, `${track.title}.mp3`).catch(() => {});
+            // Persist to IndexedDB in background; invalidate only old cached objectUrl under driveKey
+            const driveKey = `drive_${fileId}`;
+            void saveMediaBlob(driveKey, blob, `${track.title}.mp3`).catch(() => {});
             return instantUrl;
-          } catch (err) {
-            if ((err as Error)?.name === 'AbortError') return null;
-            throw err;
           } finally {
             inFlightDownloadsRef.current.delete(cacheKey);
           }
@@ -465,6 +482,7 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
         inFlightDownloadsRef.current.set(cacheKey, downloadPromise);
         return downloadPromise;
       }
+
       return null;
     },
     [state.preferences.firebaseConfig, putInMemoryUrlCache]
@@ -484,7 +502,6 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
       const recentSet = new Set(recentGroupKeysRef.current);
       if (curGroup) recentSet.add(curGroup);
 
-      // Prefer songs not played in the last ~18 tracks; if user listened to everything, only avoid the current song
       const freshCandidates = pool.filter((t) => !recentSet.has(getGroupKey(t)));
       const effectiveAvoid =
         freshCandidates.length > 0 ? recentSet : curGroup ? new Set([curGroup]) : undefined;
@@ -495,7 +512,7 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     [getGroupKey]
   );
 
-  // Automatic client-side BPM, Musical Key & 4-bar structure analyzer (deduplicated per track!)
+  // Automatic client-side BPM, Musical Key & 4-bar structure analyzer
   const analyzeTrackAudio = useCallback(
     async (
       track: MusicTrack,
@@ -520,11 +537,11 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
           const url = options?.knownUrl || (await resolveTrackAudioUrl(track));
           if (!url) return null;
           const result = await analyzeTrackAudioUrl(url);
-          // Persist onto the track (preserving any user-edited BPM/Key unless `force`)
           const patch: Partial<MusicTrack> = {
             durationSec: track.durationSec || Math.round(result.durationSec),
             bpm: options?.force || !track.bpm ? result.bpm : track.bpm,
-            musicalKey: options?.force || !track.musicalKey ? result.musicalKey || undefined : track.musicalKey,
+            musicalKey:
+              options?.force || !track.musicalKey ? result.musicalKey || undefined : track.musicalKey,
             barOffsetSec: result.barOffsetSec,
             barBlockEnergies: result.barBlockEnergies,
             audioAnalyzedAt: result.analyzedAt,
@@ -544,7 +561,7 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     [resolveTrackAudioUrl, updateMusicTrack]
   );
 
-  // Quiet background analyzer for tracks ALREADY cached locally in IndexedDB (0 network / 0 mobile data!)
+  // Quiet background analyzer for locally cached tracks (reads blob directly without polluting RAM LRU)
   const cachedScanStartedRef = useRef(false);
   useEffect(() => {
     if (cachedScanStartedRef.current) return;
@@ -556,29 +573,29 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     const timer = window.setTimeout(async () => {
       let scanned = 0;
       for (const trk of unanalyzed) {
-        if (cancelled || scanned >= 20) break;
-        const cacheKey = getTrackCacheKey(trk);
-        const memHit = memoryUrlCacheRef.current.get(cacheKey);
-        const localHit =
-          memHit ||
-          (trk.mediaId ? await getMediaObjectUrl(trk.mediaId) : null) ||
-          (trk.googleDriveFileId ? await getMediaObjectUrl(`drive_${trk.googleDriveFileId}`) : null);
-        if (!localHit) continue;
-        putInMemoryUrlCache(cacheKey, localHit);
-        await analyzeTrackAudio(trk, { knownUrl: localHit });
+        if (cancelled || scanned >= 12) break;
+        const stored =
+          (trk.mediaId ? await getMediaBlob(trk.mediaId) : null) ||
+          (trk.googleDriveFileId ? await getMediaBlob(`drive_${trk.googleDriveFileId}`) : null);
+        if (!stored?.blob || stored.blob.size < 256) continue;
+        const tempUrl = URL.createObjectURL(stored.blob);
+        try {
+          await analyzeTrackAudio(trk, { knownUrl: tempUrl });
+        } finally {
+          URL.revokeObjectURL(tempUrl);
+        }
         scanned++;
-        // Yield politely between tracks so UI stays 60fps
-        await new Promise((r) => window.setTimeout(r, 350));
+        await new Promise((r) => window.setTimeout(r, 400));
       }
-    }, 5500);
+    }, 6000);
 
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [dedupedLibraryTracks, analyzeTrackAudio, putInMemoryUrlCache]);
+  }, [dedupedLibraryTracks, analyzeTrackAudio]);
 
-  // Silent 2-track lookahead RAM prefetcher (guarantees 0ms synchronous swap on `ended` -> unbroken iOS PWA background audio!)
+  // Silent 2-track lookahead RAM prefetcher (0ms synchronous swap on `ended` for iOS PWA background audio)
   const prefetchUpcomingTracks = useCallback(
     (currentId: string, activeQ: MusicTrack[]) => {
       const targets: MusicTrack[] = [];
@@ -589,7 +606,6 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
         if (idx + 2 < activeQ.length) targets.push(activeQ[idx + 2]);
       }
 
-      // If we are on the last track of the queue, also prefetch the loop-back or pre-selected random next track!
       if (targets.length === 0) {
         if (repeatModeRef.current === 'all' && activeQ.length > 1) {
           targets.push(activeQ[0]);
@@ -624,168 +640,15 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     [resolveTrackAudioUrl, getGroupKey, pickFreshLibraryTrack]
   );
 
-  const publishLocalLive = useCallback(
-    (
-      overrides?: Partial<
-        Pick<
-          LivePlaybackState,
-          'isPlaying' | 'positionSec' | 'durationSec' | 'trackId' | 'repeatMode' | 'shuffle' | 'ackCommandId'
-        >
-      >,
-      bumpClaimSeq = false
-    ) => {
-      if (suppressLocalPublishRef.current || remoteSessionRef.current) return;
-      const trk = currentTrackRef.current;
-      const trackId = overrides?.trackId || trk?.id;
-      if (!trackId) return;
-      const audio = audioRef.current;
-      const now = Date.now();
-      const pos =
-        typeof overrides?.positionSec === 'number'
-          ? overrides.positionSec
-          : audio && audio.src && isFinite(audio.currentTime)
-          ? audio.currentTime
-          : pendingResumeSecRef.current ?? 0;
-      const dur =
-        typeof overrides?.durationSec === 'number'
-          ? overrides.durationSec
-          : audio && isFinite(audio.duration) && audio.duration > 0
-          ? audio.duration
-          : trk?.durationSec || 0;
-      const playing =
-        typeof overrides?.isPlaying === 'boolean'
-          ? overrides.isPlaying
-          : Boolean(audio && audio.src && !audio.paused);
-
-      const qIds = queueRef.current.slice(0, 60).map((t) => t.id);
-      if (!qIds.includes(trackId)) qIds.unshift(trackId);
-
-      if (bumpClaimSeq || claimSeqRef.current === 0) {
-        claimSeqRef.current += 1;
-      }
-
-      const ackId = overrides?.ackCommandId ?? pendingAckCommandIdRef.current;
-      if (ackId && pendingAckCommandIdRef.current === ackId) {
-        pendingAckCommandIdRef.current = undefined;
-      }
-
-      const payload: LivePlaybackState = {
-        activeDeviceId: localDevice.id,
-        activeDeviceName: localDevice.name,
-        activeDeviceType: localDevice.type,
-        claimSeq: claimSeqRef.current,
-        trackId,
-        queueIds: qIds,
-        isPlaying: playing,
-        positionSec: Math.max(0, pos),
-        durationSec: Math.max(0, dur),
-        positionUpdatedAt: now,
-        repeatMode: overrides?.repeatMode ?? repeatModeRef.current,
-        shuffle: typeof overrides?.shuffle === 'boolean' ? overrides.shuffle : shuffleRef.current,
-        ...(ackId ? { ackCommandId: ackId } : {}),
-        updatedAt: now,
-      };
-      void publishLivePlayback(payload);
-    },
-    [localDevice, publishLivePlayback]
-  );
-
-  // Send remote control command to dedicated `liveCommand` field (NEVER touches `livePlayback` -> ZERO race conditions!)
-  const sendRemoteCommand = useCallback(
-    (
-      type: LivePlaybackCommand['type'],
-      extra?: {
-        timeSec?: number;
-        trackId?: string;
-        queueIds?: string[];
-        repeatMode?: RepeatMode;
-        shuffle?: boolean;
-      }
-    ) => {
-      const remote = remoteSessionRef.current;
-      if (!remote) return;
-      const now = Date.now();
-      const cmd: LivePlaybackCommand = {
-        id: `cmd_${Math.random().toString(36).slice(2, 9)}_${now.toString(36)}`,
-        fromDeviceId: localDevice.id,
-        targetDeviceId: remote.activeDeviceId,
-        type,
-        ...(typeof extra?.timeSec === 'number' ? { timeSec: extra.timeSec } : {}),
-        ...(extra?.trackId ? { trackId: extra.trackId } : {}),
-        ...(extra?.queueIds ? { queueIds: extra.queueIds } : {}),
-        ...(extra?.repeatMode ? { repeatMode: extra.repeatMode } : {}),
-        ...(typeof extra?.shuffle === 'boolean' ? { shuffle: extra.shuffle } : {}),
-        issuedAt: now,
-      };
-
-      // Guard optimistic UI against stale pre-command heartbeats until active device ACKs `cmd.id`!
-      pendingRemoteCmdRef.current = { id: cmd.id, type, sentAt: now };
-
-      // Optimistic local mirror update so controls feel 0ms snappy while waiting for active device confirmation
-      const elapsed = remote.isPlaying ? Math.max(0, (now - remote.positionUpdatedAt) / 1000) : 0;
-      const curPos = Math.min(remote.durationSec || Infinity, remote.positionSec + elapsed);
-      let nextRemote: LivePlaybackState = { ...remote };
-      if (type === 'toggle') {
-        nextRemote = {
-          ...nextRemote,
-          isPlaying: !remote.isPlaying,
-          positionSec: curPos,
-          positionUpdatedAt: now,
-        };
-        setIsPlaying(!remote.isPlaying);
-      } else if (type === 'pause') {
-        nextRemote = { ...nextRemote, isPlaying: false, positionSec: curPos, positionUpdatedAt: now };
-        setIsPlaying(false);
-      } else if (type === 'play') {
-        nextRemote = { ...nextRemote, isPlaying: true, positionSec: curPos, positionUpdatedAt: now };
-        setIsPlaying(true);
-      } else if (type === 'seek' && typeof extra?.timeSec === 'number') {
-        nextRemote = { ...nextRemote, positionSec: extra.timeSec, positionUpdatedAt: now };
-        setCurrentTime(extra.timeSec);
-      } else if (type === 'playTrack' && extra?.trackId) {
-        nextRemote = {
-          ...nextRemote,
-          trackId: extra.trackId,
-          queueIds: extra.queueIds || nextRemote.queueIds,
-          isPlaying: true,
-          positionSec: extra.timeSec ?? 0,
-          positionUpdatedAt: now,
-        };
-        setIsPlaying(true);
-      } else if (type === 'setRepeat' && extra?.repeatMode) {
-        nextRemote = { ...nextRemote, repeatMode: extra.repeatMode };
-        repeatModeRef.current = extra.repeatMode;
-        setRepeatModeState(extra.repeatMode);
-      } else if (type === 'setShuffle' && typeof extra?.shuffle === 'boolean') {
-        nextRemote = { ...nextRemote, shuffle: extra.shuffle };
-        shuffleRef.current = extra.shuffle;
-        setShuffle(extra.shuffle);
-      } else if (type === 'setQueue' && Array.isArray(extra?.queueIds)) {
-        nextRemote = { ...nextRemote, queueIds: extra.queueIds };
-      }
-      remoteSessionRef.current = nextRemote;
-      setRemoteSession(nextRemote);
-
-      // Write ONLY to the isolated `liveCommand` slot!
-      void publishLiveCommand(cmd);
-    },
-    [localDevice.id, publishLiveCommand]
-  );
-
   const setRepeatMode = useCallback(
     (mode: RepeatMode) => {
-      if (remoteSessionRef.current) {
-        sendRemoteCommand('setRepeat', { repeatMode: mode });
-        return;
-      }
       repeatModeRef.current = mode;
       setRepeatModeState(mode);
       if (currentTrackRef.current) {
-        publishLocalLive({ repeatMode: mode });
         prefetchUpcomingTracks(currentTrackRef.current.id, queueRef.current);
       }
     },
-    [sendRemoteCommand, publishLocalLive, prefetchUpcomingTracks]
+    [prefetchUpcomingTracks]
   );
 
   const loop = repeatMode !== 'off';
@@ -839,53 +702,53 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
 
   const toggleShuffle = useCallback(() => {
     const nextShuffle = !shuffleRef.current;
-    if (remoteSessionRef.current) {
-      sendRemoteCommand('setShuffle', { shuffle: nextShuffle });
+    applyLocalShuffle(nextShuffle);
+  }, [applyLocalShuffle]);
+
+  // Synchronously unlocks <audio> inside the user's tap gesture so async IDB/Drive fetches
+  // never hit iOS Safari / Mobile Chrome `NotAllowedError` autoplay restrictions.
+  const primeAudioIfNeeded = useCallback((audio: HTMLAudioElement) => {
+    if (audioUnlockedRef.current) return;
+    if (!audio.paused && audio.src) {
+      audioUnlockedRef.current = true;
       return;
     }
-    applyLocalShuffle(nextShuffle);
-    if (currentTrackRef.current) {
-      publishLocalLive({ shuffle: nextShuffle });
+    try {
+      isPrimingAudioRef.current = true;
+      audio.src = SILENT_WAV_DATA_URI;
+      audio.muted = true;
+      const p = audio.play();
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          audioUnlockedRef.current = true;
+          if (isPrimingAudioRef.current) {
+            audio.pause();
+            audio.muted = mutedRef.current;
+            audio.volume = volumeRef.current;
+            isPrimingAudioRef.current = false;
+          }
+        }).catch(() => {
+          if (isPrimingAudioRef.current) {
+            audio.muted = mutedRef.current;
+            audio.volume = volumeRef.current;
+            isPrimingAudioRef.current = false;
+          }
+        });
+      }
+    } catch {
+      isPrimingAudioRef.current = false;
+      audio.muted = mutedRef.current;
+      audio.volume = volumeRef.current;
     }
-  }, [sendRemoteCommand, applyLocalShuffle, publishLocalLive]);
+  }, []);
 
   const playTrack = useCallback(
     async (
       track: MusicTrack,
       startAtSec?: number,
       customQueue?: MusicTrack[],
-      internalQueueSwap = false,
-      forceLocal = false
+      internalQueueSwap = false
     ) => {
-      // If controlling another device (Rowav Connect mode), send playTrack command to that device!
-      if (!forceLocal && remoteSessionRef.current) {
-        const qIds =
-          customQueue && customQueue.length > 0
-            ? customQueue.slice(0, 60).map((t) => t.id)
-            : queueRef.current.length > 0
-            ? queueRef.current.slice(0, 60).map((t) => t.id)
-            : [track.id];
-        currentTrackRef.current = track;
-        setCurrentTrack(track);
-        setCurrentTime(startAtSec ?? 0);
-        setDuration(track.durationSec || 0);
-        setIsPlaying(true);
-        sendRemoteCommand('playTrack', {
-          trackId: track.id,
-          timeSec: startAtSec ?? 0,
-          queueIds: qIds,
-        });
-        return;
-      }
-
-      // Claiming playback on this device (bump monotonic claimSeq so other devices respect it regardless of clock skew!)
-      const wasRemote = Boolean(remoteSessionRef.current);
-      remoteSessionRef.current = null;
-      setRemoteSession(null);
-      if (wasRemote || claimSeqRef.current === 0) {
-        claimSeqRef.current += 1;
-      }
-
       const audio = audioRef.current;
       if (!audio) return;
 
@@ -893,17 +756,10 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
       prefetchedNearEndForReqIdRef.current = -1;
       preselectedNextTrackRef.current = null;
 
-      // Cancel any previous in-flight Drive download so full bandwidth goes to this track
-      if (activeFetchAbortRef.current) {
-        activeFetchAbortRef.current.abort();
-        activeFetchAbortRef.current = null;
-      }
-
       const isDifferentTrack = currentTrackRef.current?.id !== track.id;
 
-      // Update queue BEFORE playing (using deduplicated library tracks by default -> NO v1/v2/v3 back-to-back repeats!)
+      // Update queue BEFORE playing
       if (customQueue && customQueue.length > 0) {
-        // Deduplicate identical track IDs inside customQueue
         const seenIds = new Set<string>();
         const cleanCustom = customQueue.filter((t) => {
           if (seenIds.has(t.id)) return false;
@@ -931,7 +787,6 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
         }
       } else if (queueRef.current.length === 0 || !queueRef.current.some((t) => t.id === track.id)) {
         const clickedGroup = getGroupKey(track);
-        // If current queue already contains another version of the same song, swap it in-place cleanly!
         if (queueRef.current.some((t) => getGroupKey(t) === clickedGroup)) {
           const swapped = queueRef.current.map((t) => (getGroupKey(t) === clickedGroup ? track : t));
           const dedupedSwapped: MusicTrack[] = [];
@@ -946,15 +801,19 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
           baseQueueRef.current = dedupedSwapped;
           setQueue(dedupedSwapped);
         } else {
-          const libPool = dedupedLibraryRef.current.length > 0 ? dedupedLibraryRef.current : state.musicTracks;
-          // Replace the song's group entry with the exact clicked track version so there's only 1 entry for this song!
+          const libPool =
+            dedupedLibraryRef.current.length > 0 ? dedupedLibraryRef.current : state.musicTracks;
           const withoutSameGroup = libPool.filter(
             (t) => t.id !== track.id && getGroupKey(t) !== clickedGroup
           );
           const orderedBase = [track, ...withoutSameGroup];
           baseQueueRef.current = orderedBase;
           if (shuffleRef.current && orderedBase.length > 1) {
-            const rest = shuffleTracksFisherYates(withoutSameGroup, new Set([clickedGroup]), getGroupKey);
+            const rest = shuffleTracksFisherYates(
+              withoutSameGroup,
+              new Set([clickedGroup]),
+              getGroupKey
+            );
             const nextQ = [track, ...rest];
             queueRef.current = nextQ;
             setQueue(nextQ);
@@ -965,7 +824,7 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
         }
       }
 
-      // Immediately update track metadata & history
+      // Immediately update UI metadata
       currentTrackRef.current = track;
       setCurrentTrack(track);
       recordPlayedGroup(track);
@@ -977,69 +836,65 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
         setDuration(track.durationSec || 0);
       }
 
-      // CRITICAL FOR iOS PWA BACKGROUND AUDIO:
-      // Check RAM ObjectURL cache SYNCHRONOUSLY before ANY `await`!
-      // When switching tracks on `ended` in the background, swapping `audio.src` and calling `audio.play()`
-      // synchronously with ZERO `await`s keeps iOS's native AVAudioSession continuously alive!
+      // Check RAM cache SYNCHRONOUSLY before any `await` (keeps iOS background AVAudioSession alive!)
       const cacheKey = getTrackCacheKey(track);
       const instantSrc = memoryUrlCacheRef.current.get(cacheKey) || track.cloudAudioUrl || null;
-
       let src: string | null = instantSrc;
 
       if (!src) {
-        // Track is not in RAM yet -> show loading indicator WITHOUT stripping `audio.src` (which kills iOS background audio!)
-        if (isDifferentTrack && !audio.ended) {
-          suppressLocalPublishRef.current = true;
+        // Unlock <audio> synchronously inside user gesture before async IDB/Drive fetch!
+        if (!audioUnlockedRef.current) {
+          primeAudioIfNeeded(audio);
+        } else if (isDifferentTrack && !audio.ended) {
           audio.pause();
-          suppressLocalPublishRef.current = false;
           setIsPlaying(false);
         }
         setIsLoadingTrack(true);
 
-        const abortController = new AbortController();
-        activeFetchAbortRef.current = abortController;
-
         try {
-          src = await resolveTrackAudioUrl(track, abortController.signal);
+          src = await resolveTrackAudioUrl(track);
         } catch (err) {
           if (reqId !== playRequestIdRef.current) return;
           setIsLoadingTrack(false);
-          notify(`Google Drive : ${(err as Error).message}`);
-        } finally {
-          if (activeFetchAbortRef.current === abortController) {
-            activeFetchAbortRef.current = null;
-          }
+          notify(`Lecture impossible : ${(err as Error).message}`);
+          return;
         }
         if (reqId !== playRequestIdRef.current) return;
       }
 
       if (!src) {
+        isPrimingAudioRef.current = false;
         audio.pause();
         setDuration(track.durationSec || 0);
         setCurrentTime(startAtSec ?? 0);
         setIsPlaying(false);
         setIsLoadingTrack(false);
+        notify('Fichier audio introuvable sur cet appareil — synchronise Google Drive.');
         return;
       }
 
-      const isSameSrc = audio.src === src;
-      if (!isSameSrc) {
-        audio.src = src;
-        setDuration(track.durationSec || 0);
-      }
-      if (typeof startAtSec === 'number') {
-        try {
-          audio.currentTime = startAtSec;
-        } catch {
-          // Will seek once metadata is ready
-        }
-        setCurrentTime(startAtSec);
-      } else if (!isSameSrc) {
-        setCurrentTime(0);
-      }
+      const attemptPlayUrl = async (targetSrc: string): Promise<void> => {
+        isPrimingAudioRef.current = false;
+        audio.volume = volumeRef.current;
+        audio.muted = mutedRef.current;
 
-      // Call audio.play() IMMEDIATELY (still synchronous when `instantSrc` hit!)
-      const playPromise = audio.play();
+        const isSameSrc = audio.src === targetSrc && !audio.error;
+        if (!isSameSrc) {
+          audio.src = targetSrc;
+          setDuration(track.durationSec || 0);
+        }
+        if (typeof startAtSec === 'number') {
+          try {
+            audio.currentTime = startAtSec;
+          } catch {
+            // Will seek once metadata loads
+          }
+          setCurrentTime(startAtSec);
+        } else if (!isSameSrc) {
+          setCurrentTime(0);
+        }
+        await audio.play();
+      };
 
       updateLastSession({
         audioTrackId: track.id,
@@ -1047,49 +902,67 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
       });
 
       try {
-        await playPromise;
+        await attemptPlayUrl(src);
         if (reqId === playRequestIdRef.current) {
+          audioUnlockedRef.current = true;
           setIsPlaying(true);
           setIsLoadingTrack(false);
-          publishLocalLive(
-            {
-              trackId: track.id,
-              isPlaying: true,
-              positionSec: typeof startAtSec === 'number' ? startAtSec : audio.currentTime || 0,
-              durationSec:
-                isFinite(audio.duration) && audio.duration > 0
-                  ? audio.duration
-                  : track.durationSec || 0,
-            },
-            wasRemote
-          );
-          // Prefetch next 2 tracks into RAM so the next transition is 0ms synchronous (even with screen locked!)
           prefetchUpcomingTracks(track.id, queueRef.current);
-          // Automatically detect BPM, musical Key & 4-bar energy structure in the background for every played track!
           if (!isTrackAnalyzed(track) && src) {
             void analyzeTrackAudio(track, { knownUrl: src });
           }
         }
-      } catch {
-        if (reqId === playRequestIdRef.current) {
-          setIsPlaying(false);
-          setIsLoadingTrack(false);
-          publishLocalLive({
-            trackId: track.id,
-            isPlaying: false,
-            positionSec: typeof startAtSec === 'number' ? startAtSec : audio.currentTime || 0,
-          });
+      } catch (playErr) {
+        if (reqId !== playRequestIdRef.current) return;
+        const errName = (playErr as DOMException)?.name || '';
+        if (errName === 'AbortError') return;
+
+        // Self-heal revoked/corrupt cached Blob URL or IndexedDB entry by fetching fresh once!
+        if (
+          (errName === 'NotSupportedError' || Boolean(audio.error)) &&
+          (track.googleDriveFileId || track.cloudAudioUrl || track.mediaId)
+        ) {
+          try {
+            setIsLoadingTrack(true);
+            await purgeTrackAudioCache(track, Boolean(track.googleDriveFileId));
+            const freshSrc = await resolveTrackAudioUrl(track, {
+              skipLocalCache: Boolean(track.googleDriveFileId || track.cloudAudioUrl),
+            });
+            if (reqId !== playRequestIdRef.current) return;
+            if (freshSrc) {
+              await attemptPlayUrl(freshSrc);
+              if (reqId === playRequestIdRef.current) {
+                audioUnlockedRef.current = true;
+                setIsPlaying(true);
+                setIsLoadingTrack(false);
+                prefetchUpcomingTracks(track.id, queueRef.current);
+                return;
+              }
+            }
+          } catch (retryErr) {
+            if (reqId !== playRequestIdRef.current) return;
+            const retryName = (retryErr as DOMException)?.name || '';
+            if (retryName === 'AbortError') return;
+          }
+        }
+
+        setIsPlaying(false);
+        setIsLoadingTrack(false);
+        if (errName === 'NotAllowedError') {
+          notify('Appuie à nouveau sur Lecture pour démarrer le son.');
+        } else {
+          notify('Impossible de lire ce morceau — réessaie ou resynchronise Drive.');
         }
       }
     },
     [
       state.musicTracks,
       resolveTrackAudioUrl,
+      purgeTrackAudioCache,
+      primeAudioIfNeeded,
       prefetchUpcomingTracks,
       notify,
       updateLastSession,
-      publishLocalLive,
-      sendRemoteCommand,
       getGroupKey,
       recordPlayedGroup,
       analyzeTrackAudio,
@@ -1099,7 +972,6 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
   const playShuffled = useCallback(
     async (tracks: MusicTrack[]) => {
       if (tracks.length === 0) return;
-      // Deduplicate by song groupKey (keeps only 1 version per song so shuffle never replays v1/v2/v3 back-to-back!)
       const seenGroups = new Set<string>();
       const uniqueTracks = tracks.filter((t) => {
         const gk = getGroupKey(t);
@@ -1119,52 +991,38 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     [playTrack, getGroupKey]
   );
 
-  const restoreTrack = useCallback(
-    (track: MusicTrack, startAtSec = 0, shouldExpand = false) => {
-      // Never clobber an active remote Connect session on startup restore!
-      if (remoteSessionRef.current) return;
-      const audio = audioRef.current;
-      if (audio) {
-        suppressLocalPublishRef.current = true;
-        audio.pause();
-        suppressLocalPublishRef.current = false;
-      }
-      const clamped = Math.max(0, Math.round(startAtSec));
-      pendingResumeSecRef.current = clamped;
-      currentTrackRef.current = track;
-      setCurrentTrack(track);
-      setAbLoop({ start: null, end: null });
-      setQueue((prev) => (prev.length > 0 ? prev : dedupedLibraryRef.current));
-      setCurrentTime(clamped);
-      setDuration(track.durationSec || 0);
-      setIsPlaying(false);
-      setExpanded(Boolean(shouldExpand));
-    },
-    []
-  );
+  const restoreTrack = useCallback((track: MusicTrack, startAtSec = 0, shouldExpand = false) => {
+    const audio = audioRef.current;
+    if (audio) {
+      audio.pause();
+    }
+    const clamped = Math.max(0, Math.round(startAtSec));
+    pendingResumeSecRef.current = clamped;
+    currentTrackRef.current = track;
+    setCurrentTrack(track);
+    setAbLoop({ start: null, end: null });
+    setQueue((prev) => (prev.length > 0 ? prev : dedupedLibraryRef.current));
+    setCurrentTime(clamped);
+    setDuration(track.durationSec || 0);
+    setIsPlaying(false);
+    setExpanded(Boolean(shouldExpand));
+  }, []);
 
   const playNext = useCallback(() => {
-    if (remoteSessionRef.current) {
-      sendRemoteCommand('next');
-      return;
-    }
     const activeQ = queueRef.current.length > 0 ? queueRef.current : dedupedLibraryRef.current;
     const cur = currentTrackRef.current;
     const curGroup = cur ? getGroupKey(cur) : null;
     const idx = cur ? activeQ.findIndex((t) => t.id === cur.id) : -1;
 
-    // 1. More tracks remain in the current queue (skip accidental duplicate IDs)
     if (idx >= 0 && idx < activeQ.length - 1) {
       for (let i = idx + 1; i < activeQ.length; i++) {
         if (activeQ[i].id !== cur?.id) {
-          void playTrack(activeQ[i], 0, activeQ, true, true);
+          void playTrack(activeQ[i], 0, activeQ, true);
           return;
         }
       }
     }
 
-    // 2. End of queue reached:
-    // If repeatMode === 'all' AND queue has > 1 distinct track, loop the current project/playlist cleanly!
     if (repeatModeRef.current === 'all' && activeQ.length > 1) {
       if (shuffleRef.current) {
         const base = baseQueueRef.current.length > 1 ? baseQueueRef.current : activeQ;
@@ -1173,15 +1031,14 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
           curGroup ? new Set([curGroup]) : undefined,
           getGroupKey
         );
-        void playTrack(reshuffled[0], 0, reshuffled, true, true);
+        void playTrack(reshuffled[0], 0, reshuffled, true);
       } else {
         const firstDifferent = activeQ.find((t) => t.id !== cur?.id) || activeQ[0];
-        void playTrack(firstDifferent, 0, activeQ, true, true);
+        void playTrack(firstDifferent, 0, activeQ, true);
       }
       return;
     }
 
-    // 3. End of queue (or 1-track queue) -> play the pre-fetched next song (or a fresh non-repeating library song!)
     const pre = preselectedNextTrackRef.current;
     preselectedNextTrackRef.current = null;
     if (pre && pre.id !== cur?.id && (!curGroup || getGroupKey(pre) !== curGroup)) {
@@ -1191,27 +1048,22 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
       );
       const nextQ = [pre, ...rest];
       baseQueueRef.current = nextQ;
-      void playTrack(pre, 0, nextQ, true, true);
+      void playTrack(pre, 0, nextQ, true);
       return;
     }
 
     const picked = pickFreshLibraryTrack(cur);
     if (!picked) return;
     baseQueueRef.current = picked.queue;
-    void playTrack(picked.next, 0, picked.queue, true, true);
-  }, [playTrack, sendRemoteCommand, getGroupKey, pickFreshLibraryTrack]);
+    void playTrack(picked.next, 0, picked.queue, true);
+  }, [playTrack, getGroupKey, pickFreshLibraryTrack]);
 
   const playPrev = useCallback(() => {
-    if (remoteSessionRef.current) {
-      sendRemoteCommand('prev');
-      return;
-    }
     const audio = audioRef.current;
     if (audio && audio.currentTime > 3) {
       audio.currentTime = 0;
       lastReportedSecRef.current = 0;
       setCurrentTime(0);
-      publishLocalLive({ positionSec: 0 });
       return;
     }
     const activeQ = queueRef.current.length > 0 ? queueRef.current : dedupedLibraryRef.current;
@@ -1219,79 +1071,61 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     const cur = currentTrackRef.current;
     const idx = cur ? activeQ.findIndex((t) => t.id === cur.id) : 0;
     const prevIdx = idx > 0 ? idx - 1 : activeQ.length - 1;
-    void playTrack(activeQ[prevIdx], 0, activeQ, true, true);
-  }, [playTrack, sendRemoteCommand, publishLocalLive]);
+    void playTrack(activeQ[prevIdx], 0, activeQ, true);
+  }, [playTrack]);
 
   const togglePlay = useCallback(() => {
-    if (remoteSessionRef.current) {
-      // Idempotent remote command: explicitly send 'pause' or 'play' instead of ambiguous 'toggle'!
-      sendRemoteCommand(remoteSessionRef.current.isPlaying ? 'pause' : 'play');
-      return;
-    }
     const audio = audioRef.current;
     if (!audio) return;
-    if (!audio.src) {
-      const cur = currentTrackRef.current;
+    const cur = currentTrackRef.current;
+    if (!audio.src || audio.src === SILENT_WAV_DATA_URI || audio.error) {
       if (cur) {
-        void playTrack(cur, pendingResumeSecRef.current ?? 0, undefined, false, true);
+        void playTrack(cur, pendingResumeSecRef.current ?? 0);
       }
       return;
     }
     if (audio.paused) {
-      void audio
-        .play()
-        .then(() => {
-          publishLocalLive({ isPlaying: true }, true);
-        })
-        .catch(() => {});
+      audio.volume = volumeRef.current;
+      audio.muted = mutedRef.current;
+      void audio.play().catch(() => {
+        if (cur) {
+          void playTrack(cur, audio.currentTime || pendingResumeSecRef.current || 0);
+        }
+      });
     } else {
       audio.pause();
-      publishLocalLive({ isPlaying: false, positionSec: audio.currentTime || 0 });
-      if (currentTrackRef.current) {
+      if (cur) {
         updateLastSession({
-          audioTrackId: currentTrackRef.current.id,
+          audioTrackId: cur.id,
           audioTimeSec: Math.round(audio.currentTime || 0),
         });
       }
     }
-  }, [playTrack, updateLastSession, sendRemoteCommand, publishLocalLive]);
+  }, [playTrack, updateLastSession]);
 
   const pause = useCallback(() => {
-    if (remoteSessionRef.current) {
-      sendRemoteCommand('pause');
-      return;
-    }
     const audio = audioRef.current;
     audio?.pause();
     if (audio && currentTrackRef.current) {
-      publishLocalLive({ isPlaying: false, positionSec: audio.currentTime || 0 });
       updateLastSession({
         audioTrackId: currentTrackRef.current.id,
         audioTimeSec: Math.round(audio.currentTime || 0),
       });
     }
-  }, [updateLastSession, sendRemoteCommand, publishLocalLive]);
+  }, [updateLastSession]);
 
   const seek = useCallback(
     (sec: number) => {
-      if (remoteSessionRef.current) {
-        const maxDur =
-          remoteSessionRef.current.durationSec || currentTrackRef.current?.durationSec || sec;
-        const clamped = Math.max(0, Math.min(maxDur, sec));
-        sendRemoteCommand('seek', { timeSec: clamped });
-        return;
-      }
       const audio = audioRef.current;
       if (!audio) return;
       const maxDur = audio.duration || currentTrackRef.current?.durationSec || sec;
       const clamped = Math.max(0, Math.min(maxDur, sec));
-      if (audio.src) {
+      if (audio.src && audio.src !== SILENT_WAV_DATA_URI) {
         audio.currentTime = clamped;
       } else {
         pendingResumeSecRef.current = clamped;
       }
       setCurrentTime(clamped);
-      publishLocalLive({ positionSec: clamped });
       if (currentTrackRef.current) {
         updateLastSession({
           audioTrackId: currentTrackRef.current.id,
@@ -1299,7 +1133,7 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
         });
       }
     },
-    [updateLastSession, sendRemoteCommand, publishLocalLive]
+    [updateLastSession]
   );
 
   useEffect(() => {
@@ -1315,6 +1149,8 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     const audio = audioRef.current;
     if (!audio) return;
     audio.preload = 'auto';
+    audio.volume = volumeRef.current;
+    audio.muted = mutedRef.current;
 
     const syncMediaSessionPosition = () => {
       if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
@@ -1327,11 +1163,12 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
           position: Math.max(0, Math.min(audio.duration, audio.currentTime || 0)),
         });
       } catch {
-        // Ignore unsupported browsers
+        // ignore
       }
     };
 
     const onTimeUpdate = () => {
+      if (isPrimingAudioRef.current) return;
       const t = audio.currentTime;
       const wholeSec = Math.floor(t);
       if (wholeSec !== lastReportedSecRef.current) {
@@ -1339,7 +1176,6 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
         setCurrentTime(t);
       }
 
-      // Near-end safety prefetch: 20s before track ends, ensure next 2 tracks are warm in RAM for iOS background swap!
       const reqId = playRequestIdRef.current;
       if (
         isFinite(audio.duration) &&
@@ -1368,6 +1204,7 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     };
 
     const onLoadedMeta = () => {
+      if (isPrimingAudioRef.current) return;
       if (isFinite(audio.duration) && audio.duration > 0) {
         setDuration(audio.duration);
         syncMediaSessionPosition();
@@ -1379,6 +1216,7 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     };
 
     const onEnded = () => {
+      if (isPrimingAudioRef.current) return;
       const reqId = playRequestIdRef.current;
       if (repeatModeRef.current === 'one') {
         audio.currentTime = abLoopRef.current.start ?? 0;
@@ -1386,13 +1224,13 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
         syncMediaSessionPosition();
         return;
       }
-      // Strict guard: never trigger playNext twice for the same playback request!
       if (lastEndedReqIdRef.current === reqId) return;
       lastEndedReqIdRef.current = reqId;
       playNextRef.current();
     };
 
     const onPlay = () => {
+      if (isPrimingAudioRef.current) return;
       setIsPlaying(true);
       if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
         try {
@@ -1405,6 +1243,7 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     };
 
     const onPause = () => {
+      if (isPrimingAudioRef.current) return;
       setIsPlaying(false);
       if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
         try {
@@ -1484,21 +1323,7 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
       });
       navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
 
-      navigator.mediaSession.setActionHandler('play', () => {
-        if (remoteSessionRef.current) {
-          sendRemoteCommand('play');
-        } else {
-          const a = audioRef.current;
-          if (a && a.src && a.paused) {
-            void a
-              .play()
-              .then(() => publishLocalLive({ isPlaying: true }))
-              .catch(() => {});
-          } else {
-            togglePlayRef.current();
-          }
-        }
-      });
+      navigator.mediaSession.setActionHandler('play', () => togglePlayRef.current());
       navigator.mediaSession.setActionHandler('pause', () => pauseRef.current());
       navigator.mediaSession.setActionHandler('previoustrack', () => playPrevRef.current());
       navigator.mediaSession.setActionHandler('nexttrack', () => playNextRef.current());
@@ -1507,9 +1332,6 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
           seekRef.current(details.seekTime);
         }
       });
-      // IMPORTANT for iOS Lock Screen / Control Center / Dynamic Island:
-      // Registering seekbackward/seekforward forces WebKit into "Podcast mode" (-10s/+10s)
-      // and HIDES Previous/Next track buttons! Explicitly clearing them restores ⏮ / ⏭.
       navigator.mediaSession.setActionHandler('seekbackward', null);
       navigator.mediaSession.setActionHandler('seekforward', null);
     } catch {
@@ -1518,9 +1340,8 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     return () => {
       alive = false;
     };
-  }, [currentTrack, isPlaying, state.preferences.name, state.musicProjects, sendRemoteCommand, publishLocalLive]);
+  }, [currentTrack, isPlaying, state.preferences.name, state.musicProjects]);
 
-  // Also ensure MediaSession playbackState reflects remote playback state cleanly
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
     try {
@@ -1545,28 +1366,11 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
   );
 
   const closePlayer = useCallback(() => {
-    if (remoteSessionRef.current) {
-      sendRemoteCommand('stop');
-      remoteSessionRef.current = null;
-      setRemoteSession(null);
-      currentTrackRef.current = null;
-      setCurrentTrack(null);
-      setExpanded(false);
-      setIsPlaying(false);
-      setCurrentTime(0);
-      setDuration(0);
-      return;
-    }
-    if (activeFetchAbortRef.current) {
-      activeFetchAbortRef.current.abort();
-      activeFetchAbortRef.current = null;
-    }
     ++playRequestIdRef.current;
     if (audioRef.current) {
-      suppressLocalPublishRef.current = true;
+      isPrimingAudioRef.current = false;
       audioRef.current.pause();
       audioRef.current.removeAttribute('src');
-      suppressLocalPublishRef.current = false;
     }
     pendingResumeSecRef.current = null;
     currentTrackRef.current = null;
@@ -1577,356 +1381,36 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     setCurrentTime(0);
     setDuration(0);
     setAbLoop({ start: null, end: null });
-    void publishLivePlayback(null);
     updateLastSession({
       audioTrackId: undefined,
       audioTimeSec: undefined,
       audioExpanded: false,
     });
-  }, [updateLastSession, publishLivePlayback, sendRemoteCommand]);
+  }, [updateLastSession]);
 
   const getLiveTime = useCallback(() => {
-    const r = remoteSessionRef.current;
-    if (r) {
-      const elapsed = r.isPlaying ? Math.max(0, (Date.now() - r.positionUpdatedAt) / 1000) : 0;
-      const maxD = r.durationSec || currentTrackRef.current?.durationSec || Infinity;
-      return Math.min(maxD, Math.max(0, r.positionSec + elapsed));
-    }
     const a = audioRef.current;
-    if (a && a.src && isFinite(a.currentTime)) return a.currentTime;
+    if (a && a.src && a.src !== SILENT_WAV_DATA_URI && isFinite(a.currentTime)) {
+      return a.currentTime;
+    }
     return pendingResumeSecRef.current ?? 0;
   }, []);
 
-  const transferToThisDevice = useCallback(async () => {
-    const r = remoteSessionRef.current;
-    const trk =
-      (r ? state.musicTracks.find((t) => t.id === r.trackId) : null) || currentTrackRef.current;
-    if (!trk) return;
-    const liveSec = getLiveTime();
-    const byId = new Map(state.musicTracks.map((t) => [t.id, t]));
-    const remoteQueue = r
-      ? r.queueIds.map((id) => byId.get(id)).filter((t): t is MusicTrack => Boolean(t))
-      : queueRef.current;
-    // Bump claimSeq strictly above remote's claimSeq so the old device yields cleanly & immediately!
-    claimSeqRef.current = Math.max(claimSeqRef.current, r?.claimSeq ?? 0) + 1;
-    remoteSessionRef.current = null;
-    setRemoteSession(null);
-    await playTrack(trk, liveSec, remoteQueue.length > 0 ? remoteQueue : undefined, true, true);
-    publishLocalLive({
-      trackId: trk.id,
-      isPlaying: true,
-      positionSec: liveSec,
-    });
-    notify(`Lecture transférée sur ${localDevice.name} ✓`);
-  }, [state.musicTracks, getLiveTime, playTrack, publishLocalLive, localDevice.name, notify]);
-
-  // =========================================================================
-  // ROWAV CONNECT LISTENER 1: Live playback state (`livePlayback` channel)
-  // =========================================================================
+  // Save current position locally when leaving/closing tab
   useEffect(() => {
-    if (!livePlayback) {
-      pendingRemoteCmdRef.current = null;
-      lastAcceptedRemoteAtRef.current = 0;
-      if (remoteSessionRef.current) {
-        remoteSessionRef.current = null;
-        setRemoteSession(null);
-        currentTrackRef.current = null;
-        setCurrentTrack(null);
-        setIsPlaying(false);
-        setExpanded(false);
-      }
-      return;
-    }
-
-    const incomingSeq = livePlayback.claimSeq ?? 0;
-
-    // CASE 1: WE are the active playback device!
-    if (livePlayback.activeDeviceId === localDevice.id) {
-      pendingRemoteCmdRef.current = null;
-      lastAcceptedRemoteAtRef.current = 0;
-      if (incomingSeq > claimSeqRef.current) {
-        claimSeqRef.current = incomingSeq;
-      }
-      if (remoteSessionRef.current) {
-        remoteSessionRef.current = null;
-        setRemoteSession(null);
-      }
-      return;
-    }
-
-    // CASE 2: ANOTHER device is publishing live playback!
-    const ageMs = Date.now() - livePlayback.updatedAt;
-    // Ignore stale sessions (e.g. closed browser tab > 10m ago or paused > 5m ago)
-    const maxStaleMs = livePlayback.isPlaying ? 10 * 60 * 1000 : 5 * 60 * 1000;
-    if (ageMs > maxStaleMs) return;
-
-    // Prevent stale/older claims from hijacking an actively playing local device (immune to clock skew!)
-    const alreadyMirroringThisDevice =
-      remoteSessionRef.current?.activeDeviceId === livePlayback.activeDeviceId;
-    const localAudioActive = Boolean(audioRef.current && audioRef.current.src && !audioRef.current.paused);
-
-    if (!alreadyMirroringThisDevice && incomingSeq > 0 && incomingSeq < claimSeqRef.current) {
-      return;
-    }
-    // If local device is actively playing and incoming has the SAME seq (tie without explicit takeover), keep local!
-    if (!alreadyMirroringThisDevice && localAudioActive && incomingSeq <= claimSeqRef.current) {
-      return;
-    }
-
-    // Monotonic freshness guard for updates from the same remote device (blocks out-of-order Firestore vs BroadcastChannel echoes!)
-    if (alreadyMirroringThisDevice && livePlayback.updatedAt < lastAcceptedRemoteAtRef.current) {
-      return;
-    }
-
-    // Optimistic command ACK guard: while waiting (< 2.2s) for the active device to acknowledge our command,
-    // ignore stale pre-command heartbeats so Play/Pause/Seek controls NEVER flicker back!
-    const pending = pendingRemoteCmdRef.current;
-    if (pending) {
-      if (livePlayback.ackCommandId === pending.id || !alreadyMirroringThisDevice) {
-        pendingRemoteCmdRef.current = null;
-      } else if (Date.now() - pending.sentAt < 2200) {
-        return;
-      } else {
-        pendingRemoteCmdRef.current = null;
-      }
-    }
-
-    lastAcceptedRemoteAtRef.current = livePlayback.updatedAt;
-
-    // Valid remote takeover or update -> adopt remote claimSeq and pause local audio silently
-    if (incomingSeq > claimSeqRef.current) {
-      claimSeqRef.current = incomingSeq;
-    }
-    if (audioRef.current && !audioRef.current.paused) {
-      suppressLocalPublishRef.current = true;
-      audioRef.current.pause();
-      suppressLocalPublishRef.current = false;
-    }
-
-    const remoteTrack = state.musicTracks.find((t) => t.id === livePlayback.trackId);
-    if (!remoteTrack) return;
-
-    remoteSessionRef.current = livePlayback;
-    setRemoteSession(livePlayback);
-    currentTrackRef.current = remoteTrack;
-    setCurrentTrack(remoteTrack);
-    setAbLoop({ start: null, end: null });
-
-    const byId = new Map(state.musicTracks.map((t) => [t.id, t]));
-    const remoteQueue = (livePlayback.queueIds || [])
-      .map((id) => byId.get(id))
-      .filter((t): t is MusicTrack => Boolean(t));
-    if (remoteQueue.length > 0) {
-      queueRef.current = remoteQueue;
-      setQueue(remoteQueue);
-    }
-
-    const elapsed = livePlayback.isPlaying
-      ? Math.max(0, (Date.now() - livePlayback.positionUpdatedAt) / 1000)
-      : 0;
-    const dur = livePlayback.durationSec || remoteTrack.durationSec || 0;
-    const pos = Math.min(dur || Infinity, Math.max(0, livePlayback.positionSec + elapsed));
-
-    setDuration(dur);
-    setCurrentTime(pos);
-    setIsPlaying(livePlayback.isPlaying);
-    setIsLoadingTrack(false);
-    if (livePlayback.repeatMode) {
-      repeatModeRef.current = livePlayback.repeatMode;
-      setRepeatModeState(livePlayback.repeatMode);
-    }
-    if (typeof livePlayback.shuffle === 'boolean') {
-      shuffleRef.current = livePlayback.shuffle;
-      setShuffle(livePlayback.shuffle);
-    }
-  }, [livePlayback, localDevice.id, state.musicTracks]);
-
-  // =========================================================================
-  // ROWAV CONNECT LISTENER 2: Dedicated command channel (`liveCommand`)
-  // Executed ONLY by the target active device.
-  // Strict single-writer isolation: active device NEVER writes `liveCommand`
-  // (eliminates rapid-click race conditions); instead it stamps `ackCommandId` on `livePlayback`!
-  // =========================================================================
-  useEffect(() => {
-    const cmd = liveCommand || livePlayback?.command || null;
-    if (!cmd || !cmd.id) return;
-    if (cmd.targetDeviceId !== localDevice.id) return;
-    if (cmd.fromDeviceId === localDevice.id) return;
-    if (handledCommandIdsRef.current.has(cmd.id)) return;
-    // Allow up to 2 minutes of clock skew between PC & iPhone
-    if (Math.abs(Date.now() - cmd.issuedAt) > 120_000) return;
-
-    handledCommandIdsRef.current.add(cmd.id);
-    if (handledCommandIdsRef.current.size > 100) {
-      const oldest = handledCommandIdsRef.current.values().next().value;
-      if (oldest) handledCommandIdsRef.current.delete(oldest);
-    }
-
-    // Attach ACK ID so the remote controller knows immediately when this exact command completes
-    pendingAckCommandIdRef.current = cmd.id;
-
-    const audio = audioRef.current;
-    if (cmd.type === 'toggle') {
-      if (audio && audio.src) {
-        if (audio.paused) {
-          void audio
-            .play()
-            .then(() => publishLocalLive({ isPlaying: true, ackCommandId: cmd.id }))
-            .catch(() => publishLocalLive({ isPlaying: false, ackCommandId: cmd.id }));
-        } else {
-          audio.pause();
-          publishLocalLive({ isPlaying: false, positionSec: audio.currentTime || 0, ackCommandId: cmd.id });
-        }
-      } else if (currentTrackRef.current) {
-        void playTrack(currentTrackRef.current, pendingResumeSecRef.current ?? 0, undefined, false, true);
-      } else {
-        pendingAckCommandIdRef.current = undefined;
-      }
-    } else if (cmd.type === 'play') {
-      if (audio && audio.src) {
-        void audio
-          .play()
-          .then(() => publishLocalLive({ isPlaying: true, ackCommandId: cmd.id }))
-          .catch(() => publishLocalLive({ isPlaying: false, ackCommandId: cmd.id }));
-      } else if (currentTrackRef.current) {
-        void playTrack(currentTrackRef.current, pendingResumeSecRef.current ?? 0, undefined, false, true);
-      } else {
-        pendingAckCommandIdRef.current = undefined;
-      }
-    } else if (cmd.type === 'pause') {
-      if (audio) {
-        audio.pause();
-      }
-      publishLocalLive({
-        isPlaying: false,
-        positionSec: audio && audio.src ? audio.currentTime || 0 : pendingResumeSecRef.current ?? 0,
-        ackCommandId: cmd.id,
-      });
-    } else if (cmd.type === 'seek' && typeof cmd.timeSec === 'number') {
-      if (audio && audio.src) {
-        audio.currentTime = cmd.timeSec;
-      } else {
-        pendingResumeSecRef.current = cmd.timeSec;
-      }
-      setCurrentTime(cmd.timeSec);
-      publishLocalLive({ positionSec: cmd.timeSec, ackCommandId: cmd.id });
-    } else if (cmd.type === 'next') {
-      playNextRef.current();
-    } else if (cmd.type === 'prev') {
-      playPrevRef.current();
-    } else if (cmd.type === 'setRepeat' && cmd.repeatMode) {
-      repeatModeRef.current = cmd.repeatMode;
-      setRepeatModeState(cmd.repeatMode);
-      publishLocalLive({ repeatMode: cmd.repeatMode, ackCommandId: cmd.id });
-    } else if (cmd.type === 'setShuffle' && typeof cmd.shuffle === 'boolean') {
-      applyLocalShuffle(cmd.shuffle);
-      publishLocalLive({ shuffle: cmd.shuffle, ackCommandId: cmd.id });
-    } else if (cmd.type === 'playTrack' && cmd.trackId) {
-      const targetTrack = state.musicTracks.find((t) => t.id === cmd.trackId);
-      if (targetTrack) {
-        const byId = new Map(state.musicTracks.map((t) => [t.id, t]));
-        const targetQueue = cmd.queueIds
-          ? cmd.queueIds.map((id) => byId.get(id)).filter((t): t is MusicTrack => Boolean(t))
-          : undefined;
-        void playTrack(
-          targetTrack,
-          typeof cmd.timeSec === 'number' ? cmd.timeSec : 0,
-          targetQueue && targetQueue.length > 0 ? targetQueue : undefined,
-          true,
-          true
-        );
-      } else {
-        publishLocalLive({ ackCommandId: cmd.id });
-      }
-    } else if (cmd.type === 'setQueue' && Array.isArray(cmd.queueIds)) {
-      const byId = new Map(state.musicTracks.map((t) => [t.id, t]));
-      const nextQ = cmd.queueIds
-        .map((id) => byId.get(id))
-        .filter((t): t is MusicTrack => Boolean(t));
-      if (nextQ.length > 0) {
-        queueRef.current = nextQ;
-        baseQueueRef.current = nextQ;
-        setQueue(nextQ);
-        if (currentTrackRef.current) {
-          prefetchUpcomingTracks(currentTrackRef.current.id, nextQ);
-        }
-      }
-      publishLocalLive({ ackCommandId: cmd.id });
-    } else if (cmd.type === 'stop') {
-      pendingAckCommandIdRef.current = undefined;
-      closePlayer();
-    }
-  }, [
-    liveCommand,
-    livePlayback?.command,
-    localDevice.id,
-    state.musicTracks,
-    playTrack,
-    publishLocalLive,
-    applyLocalShuffle,
-    closePlayer,
-  ]);
-
-  // Smooth 1Hz React clock update while mirroring a playing remote device (60fps rAF reads getLiveTime())
-  useEffect(() => {
-    if (!remoteSession || !remoteSession.isPlaying) return;
-    const id = window.setInterval(() => {
-      setCurrentTime(getLiveTime());
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [remoteSession, getLiveTime]);
-
-  // Lightweight Connect heartbeat (~350 bytes every 20s while playing locally) — NEVER triggers full appState pushes!
-  useEffect(() => {
-    const heartbeat = () => {
-      if (remoteSessionRef.current) return;
-      const cur = currentTrackRef.current;
-      if (!cur) return;
-      const audio = audioRef.current;
-      if (audio && audio.src && !audio.paused) {
-        publishLocalLive({ isPlaying: true, positionSec: audio.currentTime || 0 });
-      }
-    };
     const saveOnLeave = () => {
-      if (remoteSessionRef.current) return;
       const cur = currentTrackRef.current;
       if (!cur) return;
-      const t = Math.round(getLiveTime());
       updateLastSession({
         audioTrackId: cur.id,
-        audioTimeSec: t,
+        audioTimeSec: Math.round(getLiveTime()),
       });
     };
-    const pauseConnectOnTabClose = () => {
-      if (remoteSessionRef.current) return;
-      const cur = currentTrackRef.current;
-      const audio = audioRef.current;
-      if (cur && audio && audio.src && !audio.paused) {
-        publishLocalLive({ isPlaying: false, positionSec: audio.currentTime || 0 });
-      }
-    };
     window.addEventListener('pagehide', saveOnLeave);
-    window.addEventListener('beforeunload', pauseConnectOnTabClose);
-    const timer = isPlaying && !remoteSession ? window.setInterval(heartbeat, 20_000) : null;
     return () => {
       window.removeEventListener('pagehide', saveOnLeave);
-      window.removeEventListener('beforeunload', pauseConnectOnTabClose);
-      if (timer !== null) window.clearInterval(timer);
     };
-  }, [isPlaying, remoteSession, getLiveTime, updateLastSession, publishLocalLive]);
-
-  const remoteDevice = useMemo(
-    () =>
-      remoteSession
-        ? {
-            id: remoteSession.activeDeviceId,
-            name: remoteSession.activeDeviceName,
-            type: remoteSession.activeDeviceType,
-          }
-        : null,
-    [remoteSession]
-  );
-  const isRemotePlayback = Boolean(remoteDevice);
+  }, [getLiveTime, updateLastSession]);
 
   const syncTrackMetadata = useCallback((track: MusicTrack) => {
     setCurrentTrack((prev) => (prev && prev.id === track.id ? track : prev));
@@ -1963,19 +1447,14 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
       queueRef.current = base;
       baseQueueRef.current = base;
       setQueue(base);
-      if (remoteSessionRef.current) {
-        sendRemoteCommand('setQueue', { queueIds: base.map((t) => t.id) });
-      } else {
-        publishLocalLive();
-        prefetchUpcomingTracks(cur.id, base);
-      }
+      prefetchUpcomingTracks(cur.id, base);
       notify(
         position === 'next'
           ? `Lire ensuite : « ${label} » ✓`
           : `« ${label} » ajouté à la file d’attente ✓`
       );
     },
-    [playTrack, publishLocalLive, prefetchUpcomingTracks, sendRemoteCommand, notify]
+    [playTrack, prefetchUpcomingTracks, notify]
   );
 
   const removeFromQueue = useCallback(
@@ -1989,14 +1468,9 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
       queueRef.current = base;
       baseQueueRef.current = base;
       setQueue(base);
-      if (remoteSessionRef.current) {
-        sendRemoteCommand('setQueue', { queueIds: base.map((t) => t.id) });
-      } else if (cur) {
-        publishLocalLive();
-        prefetchUpcomingTracks(cur.id, base);
-      }
+      if (cur) prefetchUpcomingTracks(cur.id, base);
     },
-    [publishLocalLive, prefetchUpcomingTracks, sendRemoteCommand]
+    [prefetchUpcomingTracks]
   );
 
   const moveInQueue = useCallback(
@@ -2018,14 +1492,9 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
       baseQueueRef.current = base;
       setQueue(base);
       const cur = currentTrackRef.current;
-      if (remoteSessionRef.current) {
-        sendRemoteCommand('setQueue', { queueIds: base.map((t) => t.id) });
-      } else if (cur) {
-        publishLocalLive();
-        prefetchUpcomingTracks(cur.id, base);
-      }
+      if (cur) prefetchUpcomingTracks(cur.id, base);
     },
-    [publishLocalLive, prefetchUpcomingTracks, sendRemoteCommand]
+    [prefetchUpcomingTracks]
   );
 
   const clearUpcomingQueue = useCallback(() => {
@@ -2034,13 +1503,8 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     queueRef.current = next;
     baseQueueRef.current = next;
     setQueue(next);
-    if (remoteSessionRef.current) {
-      sendRemoteCommand('setQueue', { queueIds: next.map((t) => t.id) });
-    } else if (cur) {
-      publishLocalLive();
-    }
     notify('File d’attente vidée');
-  }, [publishLocalLive, sendRemoteCommand, notify]);
+  }, [notify]);
 
   const downloadTrackOffline = useCallback(
     async (track: MusicTrack): Promise<boolean> => {
@@ -2057,22 +1521,31 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
         let blob: Blob | null = null;
         if (track.mediaId) {
           const stored = await getMediaBlob(track.mediaId);
-          if (stored?.blob) blob = stored.blob;
+          if (stored?.blob && stored.blob.size > 256) blob = stored.blob;
         }
         if (!blob && track.googleDriveFileId) {
           const cachedDrive = await getMediaBlob(`drive_${track.googleDriveFileId}`);
-          if (cachedDrive?.blob) {
+          if (cachedDrive?.blob && cachedDrive.blob.size > 256) {
             blob = cachedDrive.blob;
           } else {
-            const token = await ensureGoogleDriveToken(state.preferences.firebaseConfig);
-            blob = await downloadGoogleDriveAudioBlob(token, track.googleDriveFileId);
+            let token = await ensureGoogleDriveToken(state.preferences.firebaseConfig);
+            try {
+              blob = await downloadGoogleDriveAudioBlob(token, track.googleDriveFileId);
+            } catch (err) {
+              if (/expir|401|reconnect/i.test((err as Error)?.message || '')) {
+                token = await ensureGoogleDriveToken(state.preferences.firebaseConfig, true);
+                blob = await downloadGoogleDriveAudioBlob(token, track.googleDriveFileId);
+              } else {
+                throw err;
+              }
+            }
           }
         }
         if (!blob && track.cloudAudioUrl) {
           const res = await fetch(track.cloudAudioUrl);
           if (res.ok) blob = await res.blob();
         }
-        if (!blob) {
+        if (!blob || blob.size < 256) {
           notify('Impossible de télécharger ce son hors-ligne.');
           return false;
         }
@@ -2129,7 +1602,9 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
         );
         return;
       }
-      notify(`Téléchargement hors-ligne de ${eligible.length} titre${eligible.length > 1 ? 's' : ''}…`);
+      notify(
+        `Téléchargement hors-ligne de ${eligible.length} titre${eligible.length > 1 ? 's' : ''}…`
+      );
       let okCount = 0;
       for (const t of eligible) {
         const ok = await downloadTrackOffline(t);
@@ -2198,10 +1673,6 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
       pendingOpenProfileUid,
       requestOpenProfile,
       clearPendingOpenProfile,
-      localDevice,
-      remoteDevice,
-      isRemotePlayback,
-      transferToThisDevice,
       analyzeTrackAudio,
       offlineTrackSizes,
       downloadingOfflineIds,
@@ -2261,10 +1732,6 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
       pendingOpenProfileUid,
       requestOpenProfile,
       clearPendingOpenProfile,
-      localDevice,
-      remoteDevice,
-      isRemotePlayback,
-      transferToThisDevice,
       analyzeTrackAudio,
       offlineTrackSizes,
       downloadingOfflineIds,
@@ -2276,7 +1743,6 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
 
   return (
     <AudioPlayerContext.Provider value={contextValue}>
-      {/* Persistent DOM <audio playsInline> element for rock-solid iOS Safari / PWA background continuity */}
       <audio
         ref={audioRef}
         playsInline

@@ -84,7 +84,7 @@ export function TvAuthGate({ onExitTvMode }: TvAuthGateProps) {
 
           <p className="text-lg text-zinc-300 leading-relaxed">
             Écoute tes projets, tes versions studio et affiche tes paroles synchronisées en grand
-            format — pilotable à la télécommande ou depuis ton téléphone via Rowav Connect.
+            format, pilotable directement à la télécommande.
           </p>
 
           <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-4 space-y-2 text-sm text-zinc-400">
