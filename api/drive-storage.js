@@ -614,16 +614,60 @@ export default async function handler(req, res) {
         }
       }
 
+      const incomingProjects = Array.isArray(body.musicProjects) ? body.musicProjects : [];
+      const incomingLyrics = Array.isArray(body.lyricsDocs) ? body.lyricsDocs : [];
+
+      // Anti-wipe safety guard: NEVER silently overwrite a non-empty Drive backup with 0 projects!
+      if (incomingProjects.length === 0 && !body.forceOverwrite) {
+        try {
+          const checkQ = encodeURIComponent(
+            `'${dataFolderId}' in parents and name='rowav_studio_backup.json' and trashed=false`
+          );
+          const existingSearch = await fetch(
+            `https://www.googleapis.com/drive/v3/files?q=${checkQ}&fields=files(id)&pageSize=1&supportsAllDrives=true&includeItemsFromAllDrives=true`,
+            { headers: { Authorization: `Bearer ${activeToken}` } }
+          );
+          if (existingSearch.ok) {
+            const existingData = await existingSearch.json();
+            const existingFileId = existingData.files?.[0]?.id;
+            if (existingFileId) {
+              const curRes = await fetch(
+                `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
+                  existingFileId
+                )}?alt=media&supportsAllDrives=true`,
+                { headers: { Authorization: `Bearer ${activeToken}` } }
+              );
+              if (curRes.ok) {
+                const curJson = await curRes.json().catch(() => null);
+                const prevProjCount = Array.isArray(curJson?.musicProjects)
+                  ? curJson.musicProjects.length
+                  : 0;
+                if (prevProjCount > 0) {
+                  return res.status(200).json({
+                    ok: true,
+                    skippedEmptyOverwrite: true,
+                    syncedAt: curJson?.syncedAt || new Date().toISOString(),
+                    cleanedCount,
+                  });
+                }
+              }
+            }
+          }
+        } catch {
+          // Proceed cautiously only if unable to inspect
+        }
+      }
+
       const backupPayload = {
         version: 1,
         app: 'Rowav Music Studio',
         syncedAt: new Date().toISOString(),
         uid: verified.sub,
         profile: body.profile || {},
-        musicProjects: Array.isArray(body.musicProjects) ? body.musicProjects : [],
+        musicProjects: incomingProjects,
         playlists: Array.isArray(body.playlists) ? body.playlists : [],
         lyricsFolders: Array.isArray(body.lyricsFolders) ? body.lyricsFolders : [],
-        lyricsDocs: Array.isArray(body.lyricsDocs) ? body.lyricsDocs : [],
+        lyricsDocs: incomingLyrics,
         musicReferences: Array.isArray(body.musicReferences) ? body.musicReferences : [],
         musicDrafts: Array.isArray(body.musicDrafts) ? body.musicDrafts : [],
       };
@@ -646,35 +690,110 @@ export default async function handler(req, res) {
       });
     }
 
-    if (action === 'load_studio_data') {
-      const dataFolderId = await findExistingSharedUserRowavFolder(
+    if (action === 'list_studio_backups' || action === 'load_studio_data') {
+      const readToken = rawUserDriveToken || saToken;
+      let dataFolderId = await findExistingSharedUserRowavFolder(
         saToken,
         body.folderId,
         verified.email
       );
-      if (!dataFolderId) return res.status(200).json({ ok: true, found: false });
+      if (!dataFolderId && rawUserDriveToken) {
+        const rootQ = encodeURIComponent(
+          "name='_Rowav_Data' and mimeType='application/vnd.google-apps.folder' and trashed=false"
+        );
+        const rRes = await fetch(
+          `https://www.googleapis.com/drive/v3/files?q=${rootQ}&fields=files(id)&pageSize=1&supportsAllDrives=true&includeItemsFromAllDrives=true`,
+          { headers: { Authorization: `Bearer ${rawUserDriveToken}` } }
+        );
+        if (rRes.ok) {
+          const rData = await rRes.json();
+          dataFolderId = rData.files?.[0]?.id || null;
+        }
+      }
+      if (!dataFolderId) return res.status(200).json({ ok: true, found: false, revisions: [] });
 
       const q = encodeURIComponent(
         `'${dataFolderId}' in parents and name='rowav_studio_backup.json' and trashed=false`
       );
       const searchRes = await fetch(
-        `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)&pageSize=1&supportsAllDrives=true&includeItemsFromAllDrives=true`,
-        { headers: { Authorization: `Bearer ${saToken}` } }
+        `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,modifiedTime)&pageSize=1&supportsAllDrives=true&includeItemsFromAllDrives=true`,
+        { headers: { Authorization: `Bearer ${readToken}` } }
       );
-      if (!searchRes.ok) return res.status(200).json({ ok: false, found: false });
+      if (!searchRes.ok) return res.status(200).json({ ok: false, found: false, revisions: [] });
       const searchData = await searchRes.json();
       const fileId = searchData.files?.[0]?.id;
-      if (!fileId) return res.status(200).json({ ok: true, found: false });
+      if (!fileId) return res.status(200).json({ ok: true, found: false, revisions: [] });
 
-      const mediaRes = await fetch(
-        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
-          fileId
-        )}?alt=media&supportsAllDrives=true`,
-        { headers: { Authorization: `Bearer ${saToken}` } }
-      );
-      if (!mediaRes.ok) return res.status(200).json({ ok: false, found: false });
-      const parsed = await mediaRes.json();
-      return res.status(200).json({ ok: true, found: true, data: parsed });
+      // Fetch revision list (newest first)
+      let revisions = [];
+      try {
+        const revRes = await fetch(
+          `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
+            fileId
+          )}/revisions?fields=revisions(id,modifiedTime,size)&pageSize=30&supportsAllDrives=true`,
+          { headers: { Authorization: `Bearer ${readToken}` } }
+        );
+        if (revRes.ok) {
+          const revData = await revRes.json();
+          revisions = Array.isArray(revData.revisions)
+            ? [...revData.revisions].reverse().slice(0, 20)
+            : [];
+        }
+      } catch {
+        revisions = [];
+      }
+
+      if (action === 'list_studio_backups') {
+        return res.status(200).json({
+          ok: true,
+          found: true,
+          fileId,
+          revisions,
+        });
+      }
+
+      const requestedRevId = typeof body.revisionId === 'string' ? body.revisionId.trim() : '';
+      const fetchJson = async (revId) => {
+        const url = revId
+          ? `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
+              fileId
+            )}/revisions/${encodeURIComponent(revId)}?alt=media&supportsAllDrives=true`
+          : `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
+              fileId
+            )}?alt=media&supportsAllDrives=true`;
+        const mRes = await fetch(url, { headers: { Authorization: `Bearer ${readToken}` } });
+        if (!mRes.ok) return null;
+        return await mRes.json().catch(() => null);
+      };
+
+      let parsed = await fetchJson(requestedRevId);
+      let usedRevisionId = requestedRevId || null;
+
+      // If no specific revision was requested and head has 0 projects, scan recent revisions automatically
+      // to find the most recent backup that still contains the user's projects!
+      if (
+        !requestedRevId &&
+        (!parsed || !Array.isArray(parsed.musicProjects) || parsed.musicProjects.length === 0) &&
+        revisions.length > 1
+      ) {
+        for (const rev of revisions.slice(1, 12)) {
+          const candidate = await fetchJson(rev.id);
+          if (candidate && Array.isArray(candidate.musicProjects) && candidate.musicProjects.length > 0) {
+            parsed = candidate;
+            usedRevisionId = rev.id;
+            break;
+          }
+        }
+      }
+
+      if (!parsed) return res.status(200).json({ ok: false, found: false, revisions });
+      return res.status(200).json({
+        ok: true,
+        found: true,
+        data: parsed,
+        usedRevisionId,
+        revisions,
+      });
     }
 
     return res.status(400).json({ ok: false, error: `Action inconnue : ${action}` });

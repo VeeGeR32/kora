@@ -162,3 +162,101 @@ export async function syncStudioBackupToUserDrive(
     return { ok: false, error: (err as Error)?.message || 'Erreur réseau Drive' };
   }
 }
+
+export interface DriveBackupRevision {
+  id: string;
+  modifiedTime?: string;
+  size?: string;
+}
+
+export interface StudioDriveBackupPayload {
+  syncedAt?: string;
+  profile?: Record<string, unknown>;
+  musicProjects?: unknown[];
+  playlists?: unknown[];
+  lyricsFolders?: unknown[];
+  lyricsDocs?: unknown[];
+  musicReferences?: unknown[];
+  musicDrafts?: unknown[];
+}
+
+export async function listStudioBackupsFromUserDrive(
+  folderId: string | null | undefined,
+  firebaseConfig?: FirebaseUserConfig | null
+): Promise<{ ok: boolean; found: boolean; revisions: DriveBackupRevision[]; error?: string }> {
+  try {
+    const resolved = firebaseConfig?.apiKey ? firebaseConfig : getEnvFirebaseConfig();
+    const idToken = await getCurrentFirebaseIdToken(resolved);
+    if (!idToken) return { ok: false, found: false, revisions: [], error: 'Non connecté' };
+    const userDriveToken = getCachedUserDriveWriteToken();
+    const res = await fetch('/api/drive-storage', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+        ...(userDriveToken ? { 'X-Google-Drive-Token': userDriveToken } : {}),
+      },
+      body: JSON.stringify({
+        action: 'list_studio_backups',
+        folderId: folderId || 'root',
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data?.ok) {
+      return { ok: false, found: false, revisions: [], error: data?.error || 'Impossible de lister les sauvegardes' };
+    }
+    return {
+      ok: true,
+      found: Boolean(data.found),
+      revisions: Array.isArray(data.revisions) ? data.revisions : [],
+    };
+  } catch (err) {
+    return { ok: false, found: false, revisions: [], error: (err as Error)?.message || 'Erreur réseau Drive' };
+  }
+}
+
+export async function loadStudioBackupFromUserDrive(
+  folderId: string | null | undefined,
+  firebaseConfig?: FirebaseUserConfig | null,
+  revisionId?: string
+): Promise<{
+  ok: boolean;
+  found: boolean;
+  data?: StudioDriveBackupPayload;
+  usedRevisionId?: string | null;
+  revisions?: DriveBackupRevision[];
+  error?: string;
+}> {
+  try {
+    const resolved = firebaseConfig?.apiKey ? firebaseConfig : getEnvFirebaseConfig();
+    const idToken = await getCurrentFirebaseIdToken(resolved);
+    if (!idToken) return { ok: false, found: false, error: 'Non connecté' };
+    const userDriveToken = getCachedUserDriveWriteToken();
+    const res = await fetch('/api/drive-storage', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+        ...(userDriveToken ? { 'X-Google-Drive-Token': userDriveToken } : {}),
+      },
+      body: JSON.stringify({
+        action: 'load_studio_data',
+        folderId: folderId || 'root',
+        ...(revisionId ? { revisionId } : {}),
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data?.ok) {
+      return { ok: false, found: false, error: data?.error || 'Restauration impossible' };
+    }
+    return {
+      ok: true,
+      found: Boolean(data.found),
+      data: data.data as StudioDriveBackupPayload | undefined,
+      usedRevisionId: data.usedRevisionId || null,
+      revisions: Array.isArray(data.revisions) ? data.revisions : [],
+    };
+  } catch (err) {
+    return { ok: false, found: false, error: (err as Error)?.message || 'Erreur réseau Drive' };
+  }
+}

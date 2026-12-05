@@ -1,14 +1,18 @@
-﻿import {
+﻿import { useState } from 'react';
+import {
   AlertTriangle,
   ArrowRight,
+  History,
   LogOut,
   Mail,
   Moon,
   RefreshCw,
+  RotateCcw,
   Sun,
   User,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import type { DriveBackupRevision } from '../lib/driveStorage';
 import { DriveSourcesManager } from './music/DrivePermanentSetupModal';
 
 interface SettingsPageProps {
@@ -24,8 +28,45 @@ export function SettingsPage({ onOpenProfile }: SettingsPageProps) {
     cloudError,
     lastCloudSyncAt,
     forceSaveCloud,
+    restoreStudioFromDrive,
+    listDriveBackupRevisions,
     disconnectGoogleCloud,
   } = useApp();
+
+  const [restoringDrive, setRestoringDrive] = useState(false);
+  const [loadingRevs, setLoadingRevs] = useState(false);
+  const [revisions, setRevisions] = useState<DriveBackupRevision[] | null>(null);
+
+  const handleRestoreLatest = async () => {
+    if (restoringDrive) return;
+    setRestoringDrive(true);
+    try {
+      await restoreStudioFromDrive();
+    } finally {
+      setRestoringDrive(false);
+    }
+  };
+
+  const handleLoadRevisions = async () => {
+    if (loadingRevs) return;
+    setLoadingRevs(true);
+    try {
+      const list = await listDriveBackupRevisions();
+      setRevisions(list);
+    } finally {
+      setLoadingRevs(false);
+    }
+  };
+
+  const handleRestoreRevision = async (revId: string) => {
+    if (restoringDrive) return;
+    setRestoringDrive(true);
+    try {
+      await restoreStudioFromDrive(revId);
+    } finally {
+      setRestoringDrive(false);
+    }
+  };
 
   const displayName =
     state.preferences.name?.trim() ||
@@ -101,6 +142,85 @@ export function SettingsPage({ onOpenProfile }: SettingsPageProps) {
           </p>
         </div>
         <DriveSourcesManager />
+      </section>
+
+      {/* Restore from Google Drive _Rowav_Data Backup & Revision History */}
+      <section className="tempo-card rounded-2xl p-5 space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-slate-900 dark:text-zinc-100">
+              Restaurer une sauvegarde Google Drive
+            </p>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              Récupère tes projets, tracklists, pense-bête, textes et brouillons depuis <span className="font-mono">_Rowav_Data</span>.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={restoringDrive}
+              onClick={() => void handleRestoreLatest()}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#8C271E] hover:bg-[#A32E24] text-white px-3.5 py-2 text-xs font-semibold disabled:opacity-50 transition cursor-pointer"
+            >
+              <RotateCcw size={12} className={restoringDrive ? 'animate-spin' : ''} />
+              <span>{restoringDrive ? 'Restauration…' : 'Restaurer'}</span>
+            </button>
+            <button
+              type="button"
+              disabled={loadingRevs}
+              onClick={() => void handleLoadRevisions()}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-muted)] px-3 py-2 text-xs font-medium text-slate-700 dark:text-zinc-200 hover:border-[var(--border-strong)] disabled:opacity-50 transition cursor-pointer"
+            >
+              <History size={12} />
+              <span>{loadingRevs ? 'Chargement…' : 'Versions'}</span>
+            </button>
+          </div>
+        </div>
+
+        {revisions !== null && (
+          <div className="pt-2 border-t border-[var(--border)] space-y-1.5">
+            {revisions.length === 0 ? (
+              <p className="text-[11px] text-slate-400">
+                Aucune version trouvée dans _Rowav_Data/rowav_studio_backup.json.
+              </p>
+            ) : (
+              revisions.slice(0, 10).map((rev, idx) => (
+                <div
+                  key={rev.id}
+                  className="flex items-center justify-between gap-2 rounded-xl bg-[var(--surface-muted)] px-3 py-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <p className="font-medium text-slate-800 dark:text-zinc-100 truncate">
+                      {rev.modifiedTime
+                        ? new Date(rev.modifiedTime).toLocaleString('fr-FR', {
+                            day: '2-digit',
+                            month: 'short',
+                            year: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })
+                        : `Version #${idx + 1}`}
+                      {idx === 0 ? ' (dernière)' : ''}
+                    </p>
+                    {rev.size && (
+                      <p className="font-mono text-[10px] text-slate-400">
+                        {(Number(rev.size) / 1024).toFixed(1)} Ko
+                      </p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={restoringDrive}
+                    onClick={() => void handleRestoreRevision(rev.id)}
+                    className="rounded-full bg-[var(--surface)] border border-[var(--border)] hover:border-[#8C271E]/50 hover:text-[#8C271E] dark:hover:text-[#F08B82] px-3 py-1 text-[11px] font-semibold transition cursor-pointer shrink-0 disabled:opacity-50"
+                  >
+                    Restaurer
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+        )}
       </section>
 
       {/* Appearance Card */}

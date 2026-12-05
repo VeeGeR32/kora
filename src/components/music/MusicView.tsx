@@ -145,6 +145,7 @@ export function MusicView({
     likedSocialTracks,
     musicDrafts,
     syncAllConnectedDrives,
+    restoreStudioFromDrive,
     updateMusicTrack,
     setTrackGroupFavorite,
     setProjectTrackVersion,
@@ -1313,6 +1314,9 @@ export function MusicView({
           }}
           onOpenDriveManager={() => setPermanentSetupOpen(true)}
           onSyncDrive={() => void handleSyncAllDrive(true)}
+          onRestoreBackup={async () => {
+            await restoreStudioFromDrive();
+          }}
         />
       )}
 

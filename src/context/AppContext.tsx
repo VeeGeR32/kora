@@ -80,9 +80,12 @@ import {
 } from '../lib/firebase';
 import { deleteMediaBlob, saveMediaBlob } from '../lib/mediaDb';
 import {
+  listStudioBackupsFromUserDrive,
+  loadStudioBackupFromUserDrive,
   setCachedPrimaryDriveFolderId,
   setCachedUserDriveWriteToken,
   syncStudioBackupToUserDrive,
+  type DriveBackupRevision,
 } from '../lib/driveStorage';
 
 const STORAGE_KEY = 'kora_app_state_v2';
@@ -218,6 +221,8 @@ interface AppContextValue {
   driveLastBackupAt: string | null;
   syncStudioDataToDriveNow: (silent?: boolean, explicitUserDriveToken?: string | null) => Promise<boolean>;
   authorizeDriveWriteAndSync: () => Promise<boolean>;
+  restoreStudioFromDrive: (revisionId?: string) => Promise<boolean>;
+  listDriveBackupRevisions: () => Promise<DriveBackupRevision[]>;
   connectDriveSource: (
     folderInput: string,
     customName?: string
@@ -678,6 +683,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               : {}),
           };
           setState(merged);
+          cloudHydratedRef.current = true;
           setLastCloudSyncAt(Date.now());
           setCloudError(null);
         } else {
@@ -699,6 +705,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           setState(newAccountState);
           const ts = await pushStateToCloud(resolvedFbConfig, cloudUser.uid, newAccountState);
           lastPushedUpdatedAtRef.current = ts;
+          cloudHydratedRef.current = true;
           setLastCloudSyncAt(Date.now());
           setCloudError(null);
         }
@@ -709,7 +716,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
       } finally {
         if (!cancelled) {
-          cloudHydratedRef.current = true;
           setCloudSyncing(false);
           unsub = subscribeCloudState(
             resolvedFbConfig,
@@ -747,6 +753,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                     : {}),
                 };
                 setState(merged);
+                cloudHydratedRef.current = true;
                 setLastCloudSyncAt(Date.now());
                 setCloudError(null);
               }
@@ -2301,11 +2308,115 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, [primaryDriveFolderId, resolvedFbConfig, syncStudioDataToDriveNow, notify]);
 
+  const listDriveBackupRevisions = useCallback(async (): Promise<DriveBackupRevision[]> => {
+    const res = await listStudioBackupsFromUserDrive(primaryDriveFolderId, resolvedFbConfig);
+    return res.revisions || [];
+  }, [primaryDriveFolderId, resolvedFbConfig]);
+
+  const restoreStudioFromDrive = useCallback(
+    async (revisionId?: string): Promise<boolean> => {
+      try {
+        notify('Recherche de la sauvegarde Google Drive (_Rowav_Data)…');
+        const res = await loadStudioBackupFromUserDrive(
+          primaryDriveFolderId,
+          resolvedFbConfig,
+          revisionId
+        );
+        if (!res.ok || !res.found || !res.data) {
+          notify(res.error || 'Aucune sauvegarde _Rowav_Data trouvée sur Google Drive.');
+          return false;
+        }
+        const bk = res.data;
+        const bkProjects = Array.isArray(bk.musicProjects) ? (bk.musicProjects as MusicProject[]) : [];
+        const bkPlaylists = Array.isArray(bk.playlists) ? (bk.playlists as MusicPlaylist[]) : [];
+        const bkFolders = Array.isArray(bk.lyricsFolders) ? (bk.lyricsFolders as LyricsFolder[]) : [];
+        const bkDocs = Array.isArray(bk.lyricsDocs) ? (bk.lyricsDocs as LyricsDoc[]) : [];
+        const bkRefs = Array.isArray(bk.musicReferences) ? (bk.musicReferences as MusicReference[]) : [];
+        const bkDrafts = Array.isArray(bk.musicDrafts) ? (bk.musicDrafts as MusicDraft[]) : [];
+
+        if (
+          bkProjects.length === 0 &&
+          bkPlaylists.length === 0 &&
+          bkDocs.length === 0 &&
+          bkRefs.length === 0 &&
+          bkDrafts.length === 0
+        ) {
+          notify('La sauvegarde trouvée est vide — essaie une version plus ancienne dans l’historique.');
+          return false;
+        }
+
+        const mergeById = <T extends { id: string }>(backupList: T[], currentList: T[]): T[] => {
+          const map = new Map<string, T>();
+          for (const item of currentList) map.set(item.id, item);
+          // Backup wins on matching IDs when explicitly restoring, while keeping any brand-new items
+          for (const item of backupList) map.set(item.id, item);
+          return Array.from(map.values());
+        };
+
+        touch((prev) => {
+          const mergedProjects = mergeById(bkProjects, prev.musicProjects);
+          const mergedFolders = mergeById(bkFolders, prev.lyricsFolders);
+          const mergedDocs = mergeById(bkDocs, prev.lyricsDocs);
+          const curSession: LastSessionState = prev.preferences.lastSession || {
+            activeTab: 'music',
+            savedAt: Date.now(),
+          };
+          const mergedPlaylists = mergeById(bkPlaylists, curSession.playlists || []);
+          const mergedRefs = mergeById(bkRefs, curSession.musicReferences || []);
+          const mergedDrafts = mergeById(bkDrafts, curSession.musicDrafts || []);
+
+          // Reconnect linkedProjectId on tracks belonging to restored projects
+          const projByTrackId = new Map<string, string>();
+          for (const p of mergedProjects) {
+            for (const tid of p.trackIds || []) {
+              if (!projByTrackId.has(tid)) projByTrackId.set(tid, p.id);
+            }
+          }
+          const updatedTracks = prev.musicTracks.map((t) => {
+            const restoredPid = projByTrackId.get(t.id);
+            return restoredPid && t.linkedProjectId !== restoredPid
+              ? { ...t, linkedProjectId: restoredPid }
+              : t;
+          });
+
+          return {
+            ...prev,
+            musicTracks: updatedTracks,
+            musicProjects: mergedProjects,
+            lyricsFolders: mergedFolders,
+            lyricsDocs: mergedDocs,
+            preferences: {
+              ...prev.preferences,
+              lastSession: {
+                ...curSession,
+                playlists: mergedPlaylists,
+                musicReferences: mergedRefs,
+                musicDrafts: mergedDrafts,
+                savedAt: Date.now(),
+              },
+            },
+          };
+        });
+
+        notify(
+          `Restauré depuis Google Drive : ${bkProjects.length} projet${bkProjects.length > 1 ? 's' : ''}, ${bkDocs.length} texte${bkDocs.length > 1 ? 's' : ''}, ${bkRefs.length} réf${bkRefs.length > 1 ? 's' : ''} ✓`
+        );
+        return true;
+      } catch (err) {
+        notify(`Erreur restauration Drive : ${(err as Error)?.message || 'inconnue'}`);
+        return false;
+      }
+    },
+    [primaryDriveFolderId, resolvedFbConfig, notify]
+  );
+
   // Automatic debounced background backup of texts, projects & playlists to _Rowav_Data on user's Drive
   const driveBackupTimerRef = useRef<number | null>(null);
   useEffect(() => {
     if (!cloudUser || !lastCloudSyncAt || !primaryDriveFolderId) return;
     if (driveStorageStatus === 'readonly' || driveStorageStatus === 'needs_oauth') return;
+    // Never auto-backup an empty state over a valid Drive backup!
+    if (state.musicProjects.length === 0 && state.lyricsDocs.length === 0) return;
     if (driveBackupTimerRef.current) window.clearTimeout(driveBackupTimerRef.current);
     driveBackupTimerRef.current = window.setTimeout(() => {
       void syncStudioDataToDriveNow(true);
@@ -4765,6 +4876,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         driveLastBackupAt,
         syncStudioDataToDriveNow,
         authorizeDriveWriteAndSync,
+        restoreStudioFromDrive,
+        listDriveBackupRevisions,
         connectDriveSource,
         updateDriveSource,
         toggleDriveSource,

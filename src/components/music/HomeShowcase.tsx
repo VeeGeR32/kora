@@ -10,6 +10,7 @@ import {
   Play,
   Plus,
   RefreshCw,
+  RotateCcw,
   Star,
 } from 'lucide-react';
 import type {
@@ -69,6 +70,7 @@ interface HomeShowcaseProps {
   onOpenLyricsContextMenu: (e: React.MouseEvent, doc: LyricsDoc) => void;
   onOpenDriveManager: () => void;
   onSyncDrive: () => void;
+  onRestoreBackup?: () => Promise<void> | void;
 }
 
 function getGreeting(): string {
@@ -189,8 +191,10 @@ export function HomeShowcase({
   onOpenLyricsContextMenu,
   onOpenDriveManager,
   onSyncDrive,
+  onRestoreBackup,
 }: HomeShowcaseProps) {
   const [tracksMode, setTracksMode] = useState<'recent' | 'favorites'>('recent');
+  const [restoring, setRestoring] = useState(false);
 
   const trackById = useMemo(() => new Map(allTracks.map((t) => [t.id, t])), [allTracks]);
   const projectById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
@@ -303,6 +307,36 @@ export function HomeShowcase({
 
       {/* Empty / Boot Sync State */}
       {totalStudioCount === 0 && syncingDrive && <TrackCardSkeletonGrid count={6} />}
+
+      {/* 1-click Google Drive Backup Recovery Banner when projects are missing */}
+      {projects.length === 0 && !syncingDrive && onRestoreBackup && (
+        <section className="tempo-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-slate-900 dark:text-zinc-100">
+              Un projet manquant ?
+            </p>
+            <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
+              Restaure tes projets, tracklists, pense-bête et textes depuis ta sauvegarde Google Drive.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={restoring}
+            onClick={async () => {
+              setRestoring(true);
+              try {
+                await onRestoreBackup();
+              } finally {
+                setRestoring(false);
+              }
+            }}
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#8C271E] hover:bg-[#A32E24] text-white px-3.5 py-2 text-xs font-semibold disabled:opacity-50 transition cursor-pointer shrink-0"
+          >
+            <RotateCcw size={12} className={restoring ? 'animate-spin' : ''} />
+            <span>{restoring ? 'Restauration…' : 'Restaurer depuis Drive'}</span>
+          </button>
+        </section>
+      )}
 
       {totalStudioCount === 0 && !syncingDrive && (
         <section className="tempo-card rounded-2xl p-8 text-center space-y-3">
