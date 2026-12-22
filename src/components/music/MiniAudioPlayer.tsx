@@ -5,6 +5,7 @@ import {
   Disc3,
   Edit3,
   FileText,
+  Gauge,
   GripVertical,
   ListMusic,
   Loader2,
@@ -36,6 +37,7 @@ import {
 } from '../../lib/trackCover';
 import { parseLyricLines } from './LyricLinesEditor';
 import { computeFourBarGrid } from '../../lib/audioAnalyzer';
+import { SpeedPitchControl, formatPlaybackRate } from './SpeedPitchControl';
 import type { MusicTrack } from '../../types';
 
 export const PROJECT_GRADIENTS: { id: string; label: string; css: string }[] = [
@@ -98,6 +100,11 @@ export function MiniAudioPlayer() {
     muted,
     setVolume,
     toggleMute,
+    playbackRate,
+    preservesPitch,
+    setPlaybackRate,
+    setPreservesPitch,
+    resetPlaybackSpeed,
     cycleRepeatMode,
     toggleShuffle,
     setExpanded,
@@ -112,6 +119,7 @@ export function MiniAudioPlayer() {
   const [blobCoverUrl, setBlobCoverUrl] = useState<string | null>(null);
   const [showQueue, setShowQueue] = useState(false);
   const [showLyrics, setShowLyrics] = useState(false);
+  const [showSpeedControl, setShowSpeedControl] = useState(false);
   const [desktopSideTab, setDesktopSideTab] = useState<'queue' | 'lyrics'>('queue');
   const [scrubbing, setScrubbing] = useState(false);
   const [liveLyricsSec, setLiveLyricsSec] = useState(0);
@@ -1434,6 +1442,30 @@ export function MiniAudioPlayer() {
                                     <X size={9} />
                                   </button>
                                 )}
+
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setShowSpeedControl((v) => !v);
+                                    triggerHapticTick(8);
+                                  }}
+                                  title="Vitesse de lecture & Pitch (Stretch / Resample)"
+                                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-sans text-[10px] font-semibold transition cursor-pointer ${
+                                    Math.abs(playbackRate - 1) >= 0.005 || showSpeedControl
+                                      ? preservesPitch
+                                        ? 'bg-emerald-500/18 text-emerald-700 dark:text-emerald-300 border border-emerald-500/35'
+                                        : 'bg-[#8C271E]/18 text-[#8C271E] dark:text-[#F08B82] border border-[#8C271E]/35 dark:border-[#E04F42]/40'
+                                      : 'bg-slate-900/6 dark:bg-white/8 text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
+                                  }`}
+                                >
+                                  <Gauge size={9.5} />
+                                  <span className="font-mono">×{formatPlaybackRate(playbackRate)}</span>
+                                  {Math.abs(playbackRate - 1) >= 0.005 && (
+                                    <span className="hidden xs:inline text-[9px] opacity-85">
+                                      {preservesPitch ? 'Stretch' : 'Pitch'}
+                                    </span>
+                                  )}
+                                </button>
                             </div>
 
                             <span ref={timeTotalRef}>
@@ -2205,6 +2237,50 @@ export function MiniAudioPlayer() {
                         );
                       })}
                     </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* Speed & Pitch Studio Overlay Sheet (Mobile & Desktop) */}
+              <AnimatePresence>
+                {showSpeedControl && (
+                  <motion.div
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.16 }}
+                    data-no-sheet-drag="true"
+                    onClick={() => setShowSpeedControl(false)}
+                    className="absolute inset-0 z-30 bg-black/45 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 sm:p-6"
+                  >
+                    <motion.div
+                      initial={{ y: 24, opacity: 0, scale: 0.98 }}
+                      animate={{ y: 0, opacity: 1, scale: 1 }}
+                      exit={{ y: 24, opacity: 0, scale: 0.98 }}
+                      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                      onClick={(e) => e.stopPropagation()}
+                      className="w-full max-w-md space-y-2"
+                    >
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => setShowSpeedControl(false)}
+                          aria-label="Fermer vitesse et pitch"
+                          className="h-8 w-8 rounded-full bg-white/90 dark:bg-zinc-900/90 border border-slate-200 dark:border-white/15 text-slate-600 dark:text-zinc-300 hover:text-slate-950 dark:hover:text-white inline-flex items-center justify-center shadow-sm cursor-pointer"
+                        >
+                          <X size={15} />
+                        </button>
+                      </div>
+                      <SpeedPitchControl
+                        playbackRate={playbackRate}
+                        preservesPitch={preservesPitch}
+                        bpm={currentTrack.bpm}
+                        musicalKey={currentTrack.musicalKey}
+                        onChangeRate={setPlaybackRate}
+                        onChangePreservesPitch={setPreservesPitch}
+                        onReset={resetPlaybackSpeed}
+                      />
+                    </motion.div>
                   </motion.div>
                 )}
               </AnimatePresence>

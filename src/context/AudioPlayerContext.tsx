@@ -53,6 +53,46 @@ function getTrackCacheKey(track: MusicTrack): string {
 
 const MAX_RAM_AUDIO_CACHE = 32;
 
+export const MIN_PLAYBACK_RATE = 0.5;
+export const MAX_PLAYBACK_RATE = 2.0;
+
+type AudioWithVendorPitch = HTMLAudioElement & {
+  preservesPitch?: boolean;
+  mozPreservesPitch?: boolean;
+  webkitPreservesPitch?: boolean;
+};
+
+function clampPlaybackRate(rate: number): number {
+  if (!Number.isFinite(rate)) return 1;
+  return Math.round(Math.max(MIN_PLAYBACK_RATE, Math.min(MAX_PLAYBACK_RATE, rate)) * 100) / 100;
+}
+
+function applyPlaybackSpeedToAudio(audio: HTMLAudioElement, rate: number, preserve: boolean) {
+  const safeRate = clampPlaybackRate(rate);
+  const el = audio as AudioWithVendorPitch;
+  try {
+    el.preservesPitch = preserve;
+  } catch {
+    // ignore
+  }
+  try {
+    el.webkitPreservesPitch = preserve;
+  } catch {
+    // ignore
+  }
+  try {
+    el.mozPreservesPitch = preserve;
+  } catch {
+    // ignore
+  }
+  try {
+    audio.defaultPlaybackRate = safeRate;
+    audio.playbackRate = safeRate;
+  } catch {
+    // ignore
+  }
+}
+
 export type RepeatMode = 'off' | 'all' | 'one';
 
 interface AudioPlayerContextValue {
@@ -86,6 +126,11 @@ interface AudioPlayerContextValue {
   muted: boolean;
   setVolume: (v: number) => void;
   toggleMute: () => void;
+  playbackRate: number;
+  preservesPitch: boolean;
+  setPlaybackRate: (rate: number) => void;
+  setPreservesPitch: (preserve: boolean) => void;
+  resetPlaybackSpeed: () => void;
   setLoop: (v: boolean) => void;
   setRepeatMode: (mode: RepeatMode) => void;
   cycleRepeatMode: () => void;
@@ -166,6 +211,61 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
       audio.muted = muted;
     }
   }, [volume, muted]);
+
+  const [playbackRate, setPlaybackRateState] = useState<number>(1);
+  const [preservesPitch, setPreservesPitchState] = useState<boolean>(true);
+  const playbackRateRef = useRef(playbackRate);
+  const preservesPitchRef = useRef(preservesPitch);
+  playbackRateRef.current = playbackRate;
+  preservesPitchRef.current = preservesPitch;
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    applyPlaybackSpeedToAudio(audio, playbackRate, preservesPitch);
+    if (
+      typeof navigator !== 'undefined' &&
+      'mediaSession' in navigator &&
+      typeof navigator.mediaSession.setPositionState === 'function' &&
+      isFinite(audio.duration) &&
+      audio.duration > 0
+    ) {
+      try {
+        navigator.mediaSession.setPositionState({
+          duration: audio.duration,
+          playbackRate: audio.playbackRate || playbackRate || 1,
+          position: Math.max(0, Math.min(audio.duration, audio.currentTime || 0)),
+        });
+      } catch {
+        // ignore
+      }
+    }
+  }, [playbackRate, preservesPitch]);
+
+  const setPlaybackRate = useCallback((rate: number) => {
+    const clamped = clampPlaybackRate(rate);
+    playbackRateRef.current = clamped;
+    setPlaybackRateState(clamped);
+    if (audioRef.current) {
+      applyPlaybackSpeedToAudio(audioRef.current, clamped, preservesPitchRef.current);
+    }
+  }, []);
+
+  const setPreservesPitch = useCallback((preserve: boolean) => {
+    preservesPitchRef.current = preserve;
+    setPreservesPitchState(preserve);
+    if (audioRef.current) {
+      applyPlaybackSpeedToAudio(audioRef.current, playbackRateRef.current, preserve);
+    }
+  }, []);
+
+  const resetPlaybackSpeed = useCallback(() => {
+    playbackRateRef.current = 1;
+    setPlaybackRateState(1);
+    if (audioRef.current) {
+      applyPlaybackSpeedToAudio(audioRef.current, 1, preservesPitchRef.current);
+    }
+  }, []);
 
   const setVolume = useCallback((next: number) => {
     const clamped = Math.max(0, Math.min(1, Number.isFinite(next) ? next : 1));
@@ -883,6 +983,7 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
           audio.src = targetSrc;
           setDuration(track.durationSec || 0);
         }
+        applyPlaybackSpeedToAudio(audio, playbackRateRef.current, preservesPitchRef.current);
         if (typeof startAtSec === 'number') {
           try {
             audio.currentTime = startAtSec;
@@ -1087,6 +1188,7 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     if (audio.paused) {
       audio.volume = volumeRef.current;
       audio.muted = mutedRef.current;
+      applyPlaybackSpeedToAudio(audio, playbackRateRef.current, preservesPitchRef.current);
       void audio.play().catch(() => {
         if (cur) {
           void playTrack(cur, audio.currentTime || pendingResumeSecRef.current || 0);
@@ -1151,6 +1253,7 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     audio.preload = 'auto';
     audio.volume = volumeRef.current;
     audio.muted = mutedRef.current;
+    applyPlaybackSpeedToAudio(audio, playbackRateRef.current, preservesPitchRef.current);
 
     const syncMediaSessionPosition = () => {
       if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
@@ -1205,6 +1308,7 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
 
     const onLoadedMeta = () => {
       if (isPrimingAudioRef.current) return;
+      applyPlaybackSpeedToAudio(audio, playbackRateRef.current, preservesPitchRef.current);
       if (isFinite(audio.duration) && audio.duration > 0) {
         setDuration(audio.duration);
         syncMediaSessionPosition();
@@ -1231,6 +1335,7 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
 
     const onPlay = () => {
       if (isPrimingAudioRef.current) return;
+      applyPlaybackSpeedToAudio(audio, playbackRateRef.current, preservesPitchRef.current);
       setIsPlaying(true);
       if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
         try {
@@ -1651,6 +1756,11 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
       muted,
       setVolume,
       toggleMute,
+      playbackRate,
+      preservesPitch,
+      setPlaybackRate,
+      setPreservesPitch,
+      resetPlaybackSpeed,
       setLoop,
       setRepeatMode,
       cycleRepeatMode,
@@ -1711,6 +1821,11 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
       muted,
       setVolume,
       toggleMute,
+      playbackRate,
+      preservesPitch,
+      setPlaybackRate,
+      setPreservesPitch,
+      resetPlaybackSpeed,
       setLoop,
       setRepeatMode,
       cycleRepeatMode,

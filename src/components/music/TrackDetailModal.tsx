@@ -10,6 +10,7 @@ import {
   ExternalLink,
   FileText,
   FolderKanban,
+  Gauge,
   GitBranch,
   Layers,
   Link2,
@@ -63,6 +64,7 @@ import { AppleConfirmDialog } from '../ui/AppleConfirmDialog';
 import { CheckCircle } from '../ui/CheckCircle';
 import { getGradientClass, PROJECT_GRADIENTS } from './MiniAudioPlayer';
 import { QuickNotesPanel } from './QuickNotesPanel';
+import { SpeedPitchControl, formatPlaybackRate } from './SpeedPitchControl';
 import {
   DRAFT_STATUS_META,
   extractHostnameLabel,
@@ -173,6 +175,7 @@ export function TrackDetailModal({
   const [editingProdId, setEditingProdId] = useState<string | null>(null);
   const [editingProdDraft, setEditingProdDraft] = useState('');
   const [showRatings, setShowRatings] = useState(false);
+  const [showSpeedControl, setShowSpeedControl] = useState(false);
   const [abSyncTimecode, setAbSyncTimecode] = useState(true);
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [viewedVariantId, setViewedVariantId] = useState<string | null>(null);
@@ -983,10 +986,57 @@ export function TrackDetailModal({
                       <X size={10} />
                     </button>
                   )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowSpeedControl((v) => !v);
+                      triggerHapticTick(8);
+                    }}
+                    title="Vitesse de lecture & Pitch (Stretch / Resample)"
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-sans text-[10.5px] font-semibold transition cursor-pointer ${
+                      Math.abs(player.playbackRate - 1) >= 0.005 || showSpeedControl
+                        ? player.preservesPitch
+                          ? 'bg-emerald-500/16 text-emerald-700 dark:text-emerald-300 border border-emerald-500/35'
+                          : 'bg-[#8C271E]/16 text-[#8C271E] dark:text-[#F08B82] border border-[#8C271E]/35 dark:border-[#E04F42]/40'
+                        : 'bg-slate-100 dark:bg-zinc-900 text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100'
+                    }`}
+                  >
+                    <Gauge size={10} />
+                    <span className="font-mono">×{formatPlaybackRate(player.playbackRate)}</span>
+                    {Math.abs(player.playbackRate - 1) >= 0.005 && (
+                      <span className="text-[9.5px] opacity-85">
+                        {player.preservesPitch ? 'Stretch' : 'Resample'}
+                      </span>
+                    )}
+                  </button>
                 </div>
 
                 <span ref={timeTotalRef}>{effectiveDuration > 0 ? fmt(effectiveDuration) : '—'}</span>
               </div>
+
+              <AnimatePresence initial={false}>
+                {showSpeedControl && (
+                  <motion.div
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    exit={{ opacity: 0, height: 0 }}
+                    transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                    className="overflow-hidden pt-1"
+                  >
+                    <SpeedPitchControl
+                      playbackRate={player.playbackRate}
+                      preservesPitch={player.preservesPitch}
+                      bpm={track.bpm}
+                      musicalKey={track.musicalKey}
+                      onChangeRate={player.setPlaybackRate}
+                      onChangePreservesPitch={player.setPreservesPitch}
+                      onReset={player.resetPlaybackSpeed}
+                      compact
+                    />
+                  </motion.div>
+                )}
+              </AnimatePresence>
 
               {track.markers.length > 0 && (
                 <div className="flex flex-wrap items-center justify-center gap-1.5 pt-0.5">
